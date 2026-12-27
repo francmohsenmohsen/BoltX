@@ -1,0 +1,86 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      BUILD_NUMBER: ${{ github.run_number }}
+      VERSION_NAME: 0.1.0
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Release signing from secrets
+        env:
+          KS_B64: ${{ secrets.BOLTX_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.BOLTX_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
+            echo "$KS_B64" | base64 -d > boltx-release.p12
+            {
+              echo "storeFile=boltx-release.p12"
+              echo "storePassword=$KS_PASS"
+              echo "keyAlias=boltx"
+              echo "keyPassword=$KS_PASS"
+              echo "storeType=pkcs12"
+            } > keystore.properties
+            echo "Using release keystore from secrets."
+          else
+            echo "::warning::BOLTX_KEYSTORE_* secrets not set - release APKs are signed with the CI debug key."
+          fi
+
+      - name: Unit tests (link parser)
+        run: gradle --no-daemon :app:testDebugUnitTest --tests 'app.boltx.XrayLinkParserTest'
+
+      - name: Assemble release
+        run: gradle --no-daemon :app:assembleRelease
+
+      - name: Collect APKs
+        run: |
+          mkdir -p dist
+          for f in app/build/outputs/apk/release/*.apk; do
+            n=$(basename "$f")
+            case "$n" in
+              *arm64-v8a*) cp "$f" "dist/BoltX-${VERSION_NAME}-arm64-v8a.apk" ;;
+              *armeabi-v7a*) cp "$f" "dist/BoltX-${VERSION_NAME}-armeabi-v7a.apk" ;;
+              *universal*) cp "$f" "dist/BoltX-${VERSION_NAME}-universal.apk" ;;
+            esac
+          done
+          ls -la dist
+          test -f dist/BoltX-${VERSION_NAME}-arm64-v8a.apk
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION_NAME }}-build.${{ github.run_number }}
+          name: BoltX ${{ env.VERSION_NAME }} (build ${{ github.run_number }})
+          prerelease: true
+          body: |
+            BoltX ${{ env.VERSION_NAME }} build ${{ github.run_number }} — UI shell (no VPN cores yet).
+            arm64-v8a: most modern phones. armeabi-v7a: older 32-bit phones. universal: any device.
+          files: |
+            dist/*.apk
+            dist/SHA256SUMS.txt
