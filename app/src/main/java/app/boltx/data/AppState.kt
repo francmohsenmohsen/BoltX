@@ -12,7 +12,7 @@ data class Core(
     val id: String,
     val nameFa: String,
     val nameEn: String,
-    val mark: String,       // short glyph drawn inside the core badge
+    val mark: String,       // monogram, used only when the project publishes no logo
     val mockPing: Int?,     // mock latency in ms, null = n/a
 )
 
@@ -37,6 +37,11 @@ object Cores {
         Core("urnetwork", "یو‌آر‌نتورک", "URnetwork", "UR", 210),
         Core("belnet", "بل‌نت", "BelNet", "B", null),
         Core("telegram", "پراکسی تلگرام", "Telegram proxy", "TG", 120),
+        Core("opera", "پراکسی اپرا", "Opera proxy", "Op", 140),
+        Core("vpngate", "وی‌پی‌ان گیت", "VPN Gate", "VG", 260),
+        Core("singbox", "سینگ‌باکس", "sing-box", "sb", 84),
+        Core("dnstt", "تونل DNS", "DNSTT", "DNS", 310),
+        Core("naive", "نایوپراکسی", "NaiveProxy", "N", 118),
     )
 
     fun byId(id: String) = all.firstOrNull { it.id == id } ?: all.first()

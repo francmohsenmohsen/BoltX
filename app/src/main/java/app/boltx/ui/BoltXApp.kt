@@ -71,6 +71,7 @@ import app.boltx.data.ConnState
 import app.boltx.data.Countries
 import app.boltx.ui.components.Glass
 import app.boltx.ui.components.FlagBackground
+import app.boltx.ui.components.LivingBackdrop
 import app.boltx.ui.components.RoundFlag
 import app.boltx.ui.components.pressable
 import app.boltx.ui.components.rememberClock
@@ -100,6 +101,9 @@ fun BoltXApp(state: AppState, startTab: Tab = Tab.Home, settingsAdvancedOpen: Bo
         val time by rememberClock()
         Box(Modifier.fillMaxSize().background(BX.Midnight)) {
             Aurora(time, strong = tab != Tab.Home)
+            AnimatedVisibility(tab == Tab.Xray || tab == Tab.Settings, enter = fadeIn(tween(600)), exit = fadeOut(tween(400))) {
+                LivingBackdrop()
+            }
             AnimatedVisibility(tab == Tab.Home, enter = fadeIn(tween(500)), exit = fadeOut(tween(400))) {
                 FlagBackground(
                     code = state.exitCountry,

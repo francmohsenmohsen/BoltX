@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -41,6 +42,8 @@ import app.boltx.data.Core
 import app.boltx.data.Cores
 import app.boltx.ui.Lang
 import app.boltx.ui.LocalLang
+import app.boltx.ui.components.CoreLogo
+import app.boltx.ui.components.CoreLogos
 import app.boltx.ui.components.Glass
 import app.boltx.ui.components.GlassRow
 import app.boltx.ui.components.SignalBars
@@ -50,27 +53,6 @@ import app.boltx.ui.theme.BX
 import app.boltx.ui.theme.T
 import kotlinx.coroutines.launch
 import kotlin.math.absoluteValue
-
-@Composable
-fun CoreBadge(core: Core, size: Dp, glow: Boolean = false) {
-    Box(
-        Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(
-                Brush.radialGradient(
-                    listOf(
-                        if (glow) BX.Turquoise.copy(alpha = 0.55f) else BX.Turquoise.copy(alpha = 0.22f),
-                        BX.Midnight2.copy(alpha = 0.9f),
-                    ),
-                ),
-            )
-            .border(1.dp, BX.Turquoise.copy(alpha = if (glow) 0.9f else 0.4f), CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        T(core.mark, color = if (glow) Color.White else BX.TurquoiseSoft, size = (size.value * 0.34f).sp, weight = FontWeight.Bold)
-    }
-}
 
 @Composable
 fun ProtocolsScreen(state: AppState, onConnectWith: (String) -> Unit) {
@@ -109,19 +91,35 @@ fun ProtocolsScreen(state: AppState, onConnectWith: (String) -> Unit) {
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Glass(Modifier.fillMaxWidth().height(250.dp), RoundedCornerShape(26.dp), glow = selected) {
+                val accent = CoreLogos.spec(core.id).accent
+                Glass(Modifier.fillMaxWidth().height(250.dp), RoundedCornerShape(26.dp), glow = selected, tint = accent) {
+                    // Brand-tinted wash at the top of the card.
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            Brush.verticalGradient(listOf(accent.copy(alpha = if (selected) 0.20f else 0.10f), Color.Transparent), endY = 420f),
+                        ),
+                    )
                     Column(
-                        Modifier.fillMaxSize().padding(14.dp),
+                        Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        CoreBadge(core, 78.dp, glow = selected)
-                        Spacer(Modifier.height(14.dp))
+                        Box(contentAlignment = Alignment.Center) {
+                            // Soft halo in the logo's brand colour.
+                            Box(
+                                Modifier.size(132.dp).background(
+                                    Brush.radialGradient(listOf(accent.copy(alpha = if (selected) 0.38f else 0.18f), Color.Transparent)),
+                                    CircleShape,
+                                ),
+                            )
+                            CoreLogo(core, 100.dp, selected = selected, ring = accent)
+                        }
+                        Spacer(Modifier.height(6.dp))
                         T(if (fa) core.nameFa else core.nameEn, size = 18.sp, weight = FontWeight.Bold)
-                        Spacer(Modifier.height(2.dp))
                         T(core.mockPing?.let { "\u200E$it ms" } ?: "—", color = BX.Muted, size = 13.sp)
-                        Spacer(Modifier.height(14.dp))
-                        val btnColor by animateColorAsState(if (selected) BX.Turquoise else BX.Turquoise.copy(alpha = 0.25f), label = "btn")
+                        Spacer(Modifier.height(10.dp))
+                        val btnColor by animateColorAsState(if (selected) accent else accent.copy(alpha = 0.25f), label = "btn")
+                        val onBtn = if (accent.luminance() > 0.45f) BX.Midnight else Color.White
                         Box(
                             Modifier
                                 .clip(CircleShape)
@@ -129,7 +127,7 @@ fun ProtocolsScreen(state: AppState, onConnectWith: (String) -> Unit) {
                                 .pressable { onConnectWith(core.id) }
                                 .padding(horizontal = 18.dp, vertical = 9.dp),
                         ) {
-                            T(s("connect_with"), color = BX.Midnight, size = 13.sp, weight = FontWeight.Bold)
+                            T(s("connect_with"), color = onBtn, size = 13.sp, weight = FontWeight.Bold)
                         }
                     }
                 }
@@ -147,7 +145,7 @@ fun ProtocolsScreen(state: AppState, onConnectWith: (String) -> Unit) {
                 val idx = cores.indexOf(core)
                 val sel = core.id == state.coreId
                 GlassRow(glow = sel, onClick = { scope.launch { pager.animateScrollToPage(idx) } }) {
-                    CoreBadge(core, 32.dp, glow = sel)
+                    CoreLogo(core, 34.dp, selected = sel)
                     Spacer(Modifier.width(12.dp))
                     T(if (fa) core.nameFa else core.nameEn, size = 14.sp, weight = FontWeight.Medium, modifier = Modifier.weight(1f))
                     if (sel) {

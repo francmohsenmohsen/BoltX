@@ -67,9 +67,10 @@ fun Glass(
     modifier: Modifier = Modifier,
     shape: Shape = CardShape,
     glow: Boolean = false,
+    tint: Color = BX.Turquoise,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val border by animateColorAsState(if (glow) BX.Turquoise.copy(alpha = 0.85f) else BX.Stroke, label = "gb")
+    val border by animateColorAsState(if (glow) tint.copy(alpha = 0.85f) else BX.Stroke, label = "gb")
     val glowA by animateFloatAsState(if (glow) 1f else 0f, spring(stiffness = Spring.StiffnessLow), label = "ga")
     Box(
         modifier
@@ -79,7 +80,7 @@ fun Glass(
                     for (i in 1..4) {
                         val g = i * 3.dp.toPx()
                         drawRoundRect(
-                            color = BX.Turquoise.copy(alpha = 0.07f * glowA * (5 - i) / 4f),
+                            color = tint.copy(alpha = 0.07f * glowA * (5 - i) / 4f),
                             topLeft = Offset(-g, -g),
                             size = androidx.compose.ui.geometry.Size(size.width + 2 * g, size.height + 2 * g),
                             cornerRadius = CornerRadius(r + g),

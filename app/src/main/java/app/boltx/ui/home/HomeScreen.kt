@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import app.boltx.data.AppState
 import app.boltx.data.ConnState
 import app.boltx.data.Cores
+import app.boltx.ui.components.CoreLogo
 import app.boltx.data.Countries
 import app.boltx.ui.Lang
 import app.boltx.ui.LocalLang
@@ -121,9 +122,7 @@ fun HomeScreen(state: AppState, onOpenProtocols: () -> Unit, onPickCountry: () -
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val core = Cores.byId(state.coreId)
             Pill(Modifier.weight(1f), onClick = onOpenProtocols) {
-                Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Bolt, null, tint = BX.Turquoise, modifier = Modifier.size(20.dp))
-                }
+                CoreLogo(core, 26.dp)
                 Spacer(Modifier.width(8.dp))
                 T(if (fa) core.nameFa else core.nameEn, size = 14.sp, weight = FontWeight.Medium)
             }

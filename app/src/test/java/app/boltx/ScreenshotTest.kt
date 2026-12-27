@@ -13,6 +13,12 @@ import app.boltx.ui.theme.BoltXTheme
 import app.boltx.ui.theme.LocalFrozenTime
 import app.boltx.ui.theme.LocalUseShaders
 import com.github.takahirom.roborazzi.captureRoboImage
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,5 +56,34 @@ class ScreenshotTest {
     @Test fun protocols() = shot("protocols", Tab.Protocols)
     @Test fun xray() = shot("xray", Tab.Xray)
     @Test fun settings() = shot("settings", Tab.Settings, advanced = true)
+    /** Every core logo in a grid at carousel and list sizes, to eyeball crispness and alignment. */
+    @Test fun logos() {
+        rule.setContent {
+            CompositionLocalProvider(LocalUseShaders provides false, LocalFrozenTime provides 3.2f) {
+                BoltXTheme {
+                    androidx.compose.foundation.layout.Column(
+                        androidx.compose.ui.Modifier.fillMaxSize().background(app.boltx.ui.theme.BX.Midnight).padding(12.dp),
+                    ) {
+                        app.boltx.data.Cores.all.chunked(4).forEach { row ->
+                            androidx.compose.foundation.layout.Row(androidx.compose.ui.Modifier.padding(vertical = 4.dp)) {
+                                row.forEach { core ->
+                                    androidx.compose.foundation.layout.Column(
+                                        androidx.compose.ui.Modifier.width(96.dp),
+                                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                                    ) {
+                                        app.boltx.ui.components.CoreLogo(core, 56.dp)
+                                        app.boltx.ui.theme.T(core.nameEn, size = 10.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(500)
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/boltx-logos.png")
+    }
+
     @Test fun homeEnglish() = shot("home-en", Tab.Home, Lang.EN) { conn = ConnState.Connected; livePing = 84 }
 }
