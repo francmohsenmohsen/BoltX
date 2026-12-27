@@ -18,10 +18,10 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
@@ -118,10 +119,10 @@ fun CoreSettingsSheet(state: AppState, coreId: String, onClose: () -> Unit, init
     val extra = visible.filter { it.more }
 
     Glass(
-        Modifier.fillMaxWidth().fillMaxHeight(0.86f).navigationBarsPadding(),
+        Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.86f).navigationBarsPadding(),
         RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
-        Column(Modifier.fillMaxSize().background(BX.Midnight2.copy(alpha = 0.94f)).padding(top = 10.dp)) {
+        Column(Modifier.fillMaxWidth().background(BX.Midnight2).padding(top = 10.dp)) {
             Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 4.dp).clip(CircleShape).background(BX.Faint))
 
             Row(
@@ -143,7 +144,7 @@ fun CoreSettingsSheet(state: AppState, coreId: String, onClose: () -> Unit, init
             }
 
             Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (basic.isNotEmpty()) {
@@ -338,8 +339,8 @@ private fun EditableList(items: List<String>, placeholder: String, onChange: (Li
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (items.isNotEmpty()) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            run {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items.forEachIndexed { i, item ->
                         Row(
                             Modifier
