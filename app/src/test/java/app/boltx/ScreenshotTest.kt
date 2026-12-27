@@ -33,7 +33,7 @@ import org.robolectric.annotation.GraphicsMode
 class ScreenshotTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private fun shot(name: String, tab: Tab, lang: Lang = Lang.FA, advanced: Boolean = false, setup: AppState.() -> Unit = {}) {
+    private fun shot(name: String, tab: Tab, lang: Lang = Lang.FA, advanced: Boolean = false, sheetMore: Boolean = false, setup: AppState.() -> Unit = {}) {
         val st = AppState(null).apply {
             if (lang == Lang.EN) setLanguage(Lang.EN)
             seedDemoServers()
@@ -41,7 +41,7 @@ class ScreenshotTest {
         }
         rule.setContent {
             CompositionLocalProvider(LocalUseShaders provides false, LocalFrozenTime provides 3.2f) {
-                BoltXTheme { BoltXApp(st, startTab = tab, settingsAdvancedOpen = advanced) }
+                BoltXTheme { BoltXApp(st, startTab = tab, settingsAdvancedOpen = advanced, coreSheetMoreOpen = sheetMore) }
             }
         }
         rule.mainClock.advanceTimeBy(2500)
@@ -54,6 +54,8 @@ class ScreenshotTest {
         speedHistory.addAll(List(32) { i -> 0.4f + 0.3f * kotlin.math.sin(i * 0.6f) + if (i > 22) 0.2f else 0f })
     }
     @Test fun protocols() = shot("protocols", Tab.Protocols)
+    @Test fun sheetXray() = shot("sheet-xray", Tab.Protocols) { selectCore("xray"); settingsCoreId = "xray" }
+    @Test fun sheetWarp() = shot("sheet-warp", Tab.Protocols, sheetMore = true) { selectCore("warp"); settingsCoreId = "warp" }
     @Test fun xray() = shot("xray", Tab.Xray)
     @Test fun settings() = shot("settings", Tab.Settings, advanced = true)
     /** Every core logo in a grid at carousel and list sizes, to eyeball crispness and alignment. */

@@ -130,6 +130,9 @@ fun ProtocolsScreen(state: AppState, onConnectWith: (String) -> Unit) {
                             T(s("connect_with"), color = onBtn, size = 13.sp, weight = FontWeight.Bold)
                         }
                     }
+                    Box(Modifier.align(Alignment.TopEnd).padding(10.dp)) {
+                        GearButton(30.dp, tint = if (selected) accent else BX.Muted) { state.settingsCoreId = core.id }
+                    }
                 }
             }
         }
@@ -145,6 +148,8 @@ fun ProtocolsScreen(state: AppState, onConnectWith: (String) -> Unit) {
                 val idx = cores.indexOf(core)
                 val sel = core.id == state.coreId
                 GlassRow(glow = sel, onClick = { scope.launch { pager.animateScrollToPage(idx) } }) {
+                    GearButton(28.dp, tint = if (sel) BX.TurquoiseSoft else BX.Muted) { state.settingsCoreId = core.id }
+                    Spacer(Modifier.width(10.dp))
                     CoreLogo(core, 34.dp, selected = sel)
                     Spacer(Modifier.width(12.dp))
                     T(if (fa) core.nameFa else core.nameEn, size = 14.sp, weight = FontWeight.Medium, modifier = Modifier.weight(1f))

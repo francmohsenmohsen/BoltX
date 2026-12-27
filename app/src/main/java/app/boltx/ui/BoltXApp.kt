@@ -76,7 +76,9 @@ import app.boltx.ui.components.RoundFlag
 import app.boltx.ui.components.pressable
 import app.boltx.ui.components.rememberClock
 import app.boltx.ui.home.HomeScreen
+import app.boltx.ui.protocols.CoreSettingsSheet
 import app.boltx.ui.protocols.ProtocolsScreen
+import androidx.activity.compose.BackHandler
 import app.boltx.ui.settings.SettingsScreen
 import app.boltx.ui.theme.BX
 import app.boltx.ui.theme.T
@@ -92,7 +94,7 @@ enum class Tab(val key: String, val icon: ImageVector) {
 }
 
 @Composable
-fun BoltXApp(state: AppState, startTab: Tab = Tab.Home, settingsAdvancedOpen: Boolean = false) {
+fun BoltXApp(state: AppState, startTab: Tab = Tab.Home, settingsAdvancedOpen: Boolean = false, coreSheetMoreOpen: Boolean = false) {
     var tab by rememberSaveable { mutableStateOf(startTab) }
     var picker by remember { mutableStateOf(false) }
     val dir = if (state.lang == Lang.FA) LayoutDirection.Rtl else LayoutDirection.Ltr
@@ -151,6 +153,28 @@ fun BoltXApp(state: AppState, startTab: Tab = Tab.Home, settingsAdvancedOpen: Bo
                 exit = slideOutVertically { it },
             ) {
                 CountryPicker(state) { state.selectCountry(it); picker = false }
+            }
+
+            // Per-core settings sheet (opened from the gear on Protocols cards and rows).
+            val sheetCore = state.settingsCoreId
+            var lastSheetCore by remember { mutableStateOf(sheetCore) }
+            if (sheetCore != null) lastSheetCore = sheetCore
+            BackHandler(enabled = sheetCore != null) { state.settingsCoreId = null }
+            AnimatedVisibility(sheetCore != null, enter = fadeIn(), exit = fadeOut()) {
+                Box(
+                    Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
+                        .clickable(remember { MutableInteractionSource() }, null) { state.settingsCoreId = null },
+                )
+            }
+            AnimatedVisibility(
+                sheetCore != null,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = slideInVertically(spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow)) { it },
+                exit = slideOutVertically { it },
+            ) {
+                lastSheetCore?.let { id ->
+                    CoreSettingsSheet(state, id, onClose = { state.settingsCoreId = null }, initiallyMore = coreSheetMoreOpen)
+                }
             }
         }
     }

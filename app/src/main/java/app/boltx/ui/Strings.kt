@@ -50,6 +50,11 @@ object S {
         "search" to ("جستجو" to "Search"),
         "ping_all" to ("تست پینگ" to "Ping all"),
         "sort" to ("مرتب‌سازی" to "Sort"),
+        "core_settings" to ("تنظیمات هسته" to "Core settings"),
+        "more" to ("بیشتر" to "More"),
+        "reset_defaults" to ("بازگشت به پیش‌فرض" to "Reset to defaults"),
+        "close" to ("بستن" to "Close"),
+        "add" to ("افزودن" to "Add"),
         "mock_note" to ("نسخه نمایشی رابط کاربری" to "UI preview build"),
     )
 

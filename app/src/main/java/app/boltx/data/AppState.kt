@@ -3,6 +3,7 @@ package app.boltx.data
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.boltx.ui.Lang
@@ -50,7 +51,36 @@ object Cores {
 enum class ConnState { Idle, Connecting, Connected }
 
 /** UI state for the shell. Settings persist in SharedPreferences when available (null in screenshot tests). */
-class AppState(private val prefs: SharedPreferences? = null) {
+class AppState(
+    private val prefs: SharedPreferences? = null,
+    private val coreStore: CoreSettingsStore? = null,
+) {
+    /** Core whose settings sheet is open (null = closed). */
+    var settingsCoreId by mutableStateOf<String?>(null)
+
+    /** Edited per-core values (only what differs from the schema defaults is kept). */
+    val coreSettings = mutableStateMapOf<String, Map<String, String>>()
+
+    init {
+        coreStore?.load { loaded -> loaded.forEach { (k, v) -> if (k !in coreSettings) coreSettings[k] = v } }
+    }
+
+    fun coreValue(coreId: String, f: Field): String = coreSettings[coreId]?.get(f.key) ?: f.default
+
+    fun setCoreValue(coreId: String, f: Field, v: String) {
+        val cur = coreSettings[coreId].orEmpty().toMutableMap()
+        if (v == f.default) cur.remove(f.key) else cur[f.key] = v
+        if (cur.isEmpty()) coreSettings.remove(coreId) else coreSettings[coreId] = cur
+        coreStore?.save(coreId, cur)
+    }
+
+    fun resetCore(coreId: String) {
+        coreSettings.remove(coreId)
+        coreStore?.save(coreId, null)
+    }
+
+    fun isCoreCustomized(coreId: String) = !coreSettings[coreId].isNullOrEmpty()
+
     var lang by mutableStateOf(if (prefs?.getString("lang", "fa") == "en") Lang.EN else Lang.FA)
         private set
     var conn by mutableStateOf(ConnState.Idle)
