@@ -119,7 +119,7 @@ fun ProtocolsScreen(state: AppState, onConnectWith: (String) -> Unit) {
                         Spacer(Modifier.height(14.dp))
                         T(if (fa) core.nameFa else core.nameEn, size = 18.sp, weight = FontWeight.Bold)
                         Spacer(Modifier.height(2.dp))
-                        T(core.mockPing?.let { "$it ms" } ?: "—", color = BX.Muted, size = 13.sp)
+                        T(core.mockPing?.let { "\u200E$it ms" } ?: "—", color = BX.Muted, size = 13.sp)
                         Spacer(Modifier.height(14.dp))
                         val btnColor by animateColorAsState(if (selected) BX.Turquoise else BX.Turquoise.copy(alpha = 0.25f), label = "btn")
                         Box(

@@ -157,7 +157,7 @@ private fun ConnectedCard(state: AppState, fa: Boolean) {
                 }
                 SignalBars(state.livePing)
                 Spacer(Modifier.width(6.dp))
-                T("${state.livePing} ms", color = BX.Turquoise, size = 14.sp, weight = FontWeight.SemiBold)
+                T("\u200E${state.livePing} ms", color = BX.Turquoise, size = 14.sp, weight = FontWeight.SemiBold)
             }
             Spacer(Modifier.height(10.dp))
             SpeedLine(state.speedHistory)
