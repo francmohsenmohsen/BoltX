@@ -2,8 +2,14 @@ package app.boltx.vpn
 
 import org.json.JSONObject
 import java.math.BigInteger
+import java.io.OutputStream
 import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.URL
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLSocketFactory
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -25,7 +31,14 @@ object Warp {
         val body = JSONObject()
             .put("key", B64.encode(pub)).put("install_id", "").put("fcm_token", "")
             .put("tos", tos).put("model", "PC").put("serial_number", "").put("locale", "en_US")
-        val c = URL(API).openConnection() as HttpURLConnection
+        return runCatching { registerOnce(body, priv, fragment = true) }.getOrElse { e ->
+            VpnBus.log("warp", "registration with a fragmented TLS hello failed (${e.message}); trying a plain one")
+            registerOnce(body, priv, fragment = false)
+        }
+    }
+
+    private fun registerOnce(body: JSONObject, priv: ByteArray, fragment: Boolean): WarpProfile {
+        val c = open(API, fragment)
         c.requestMethod = "POST"
         c.connectTimeout = 15000; c.readTimeout = 15000
         c.doOutput = true
@@ -37,7 +50,60 @@ object Warp {
         val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
         c.disconnect()
         if (code !in 200..299) throw IllegalStateException("WARP registration HTTP $code")
+        VpnBus.log("warp", "free WireGuard device registered${if (fragment) " (fragmented TLS hello)" else ""}")
         return parse(text, B64.encode(priv))
+    }
+
+    /**
+     * The WARP API over HTTPS with the TLS ClientHello sent in 8–16 byte pieces 2–10 ms apart (what makes the
+     * registration go through on Iranian networks, per the working reference app). Host and SNI stay the same.
+     */
+    private fun open(url: String, fragment: Boolean): HttpURLConnection {
+        val c = URL(url).openConnection() as HttpsURLConnection
+        if (fragment) c.sslSocketFactory = FragmentingFactory(SSLSocketFactory.getDefault() as SSLSocketFactory)
+        return c
+    }
+
+    private class FragmentingFactory(private val base: SSLSocketFactory) : SSLSocketFactory() {
+        override fun getDefaultCipherSuites(): Array<String> = base.defaultCipherSuites
+        override fun getSupportedCipherSuites(): Array<String> = base.supportedCipherSuites
+        private fun raw(host: String, port: Int): Socket = FragSocket().apply {
+            tcpNoDelay = true
+            connect(InetSocketAddress(host, port), 15000)
+        }
+        override fun createSocket(s: Socket?, host: String, port: Int, autoClose: Boolean): Socket =
+            base.createSocket(raw(host, port), host, port, true).also { runCatching { s?.close() } }
+        override fun createSocket(host: String, port: Int): Socket = base.createSocket(raw(host, port), host, port, true)
+        override fun createSocket(host: String, port: Int, localHost: InetAddress?, localPort: Int): Socket = createSocket(host, port)
+        override fun createSocket(host: InetAddress, port: Int): Socket = base.createSocket(raw(host.hostAddress!!, port), host.hostAddress, port, true)
+        override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress?, localPort: Int): Socket = createSocket(address, port)
+    }
+
+    /** A plain socket whose first write (the ClientHello) leaves in small, spaced pieces. */
+    private class FragSocket : Socket() {
+        private var out: OutputStream? = null
+        override fun getOutputStream(): OutputStream {
+            out?.let { return it }
+            val inner: OutputStream = super.getOutputStream()
+            return object : OutputStream() {
+            private var first = true
+            override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                if (!first) { inner.write(b, off, len); return }
+                first = false
+                val rnd = java.util.Random()
+                var i = 0
+                while (i < len) {
+                    val n = minOf(len - i, 8 + rnd.nextInt(9))
+                    inner.write(b, off + i, n); inner.flush()
+                    i += n
+                    if (i < len) Thread.sleep(2L + rnd.nextInt(9))
+                }
+            }
+            override fun flush() = inner.flush()
+            override fun close() = inner.close()
+            }.also { out = it }
+        }
     }
 
     /**
@@ -45,7 +111,7 @@ object Warp {
      * makes when a key is pasted. Throws with the API's message on failure.
      */
     fun applyLicense(id: String, token: String, license: String) {
-        val c = URL("$API/$id/account").openConnection() as HttpURLConnection
+        val c = open("$API/$id/account", fragment = true)
         c.requestMethod = "PUT"
         c.connectTimeout = 15000; c.readTimeout = 15000
         c.doOutput = true

@@ -14,9 +14,7 @@ HEV_VER=2.21.0
 HEV_SHA=c44024187f71ddcda046e719aae4176db53838601c0b76e92457046ef56c59fc
 # usque (MIT) + BoltX patch in native/usque
 USQUE_COMMIT=671805cc9fd54748ace416710c886d556fb33bd0
-# Lantern v11.0.1 (GPL-3.0); its go.mod pins radiance de2b85ca3838. Wrapper in native/lantern.
-LANTERN_COMMIT=00623a7997d0b22aa2a34fb5a8951523eac143c9
-LANTERN_TAGS=novpn,with_gvisor,with_quic,with_wireguard,with_utls,with_grpc
+# Lantern: radiance 3b8106bd (GPL-3.0), the pin Zhian's working Lantern uses; see native/lantern/build.sh.
 
 mkdir -p app/libs .natives
 if ! echo "$XRAY_SHA  app/libs/libv2ray.aar" | sha256sum -c --status 2>/dev/null; then
@@ -72,21 +70,11 @@ else
   done
 fi
 
-# ---- Lantern (radiance, headless SOCKS) ----
+# ---- Lantern (radiance, headless SOCKS): Zhian's proven build, see native/lantern/build.sh ----
 if [ -f app/src/main/jniLibs/arm64-v8a/libboltxlantern.so ]; then
   echo "boltx-lantern already built"
 else
-  rm -rf .natives/lantern && git clone -q --filter=blob:none https://github.com/getlantern/lantern .natives/lantern
-  ( cd .natives/lantern && git checkout -q "$LANTERN_COMMIT" && mkdir -p cmd/boltx-lantern && cp "$ROOT/native/lantern/main.go" cmd/boltx-lantern/ )
-  for abi in $ABIS; do
-    if ! ( goenv "$abi"; cd .natives/lantern && \
-        CGO_CFLAGS="-O2 -fstack-protector-strong" CGO_CXXFLAGS="-O2 -fstack-protector-strong" \
-        CGO_LDFLAGS="-O2 -static-libstdc++ -Wl,--exclude-libs,libc++_static.a:libc++abi.a" \
-        go build -tags "$LANTERN_TAGS" -trimpath -ldflags="$LDX" -o "$ROOT/app/src/main/jniLibs/$abi/libboltxlantern.so" ./cmd/boltx-lantern ); then
-      [ "$abi" = "arm64-v8a" ] && { echo "Lantern build failed for arm64" >&2; exit 1; }
-      echo "::warning::Lantern core did not build for $abi; that ABI ships without Lantern."
-      rm -f "app/src/main/jniLibs/$abi/libboltxlantern.so"
-    fi
-  done
+  ( unset GOOS GOARCH GOARM CC CXX; LANTERN_REQUIRED=1 CI=false bash native/lantern/build.sh )
+  test -f app/src/main/jniLibs/arm64-v8a/libboltxlantern.so || { echo "Lantern build failed for arm64" >&2; exit 1; }
 fi
 ls -la app/src/main/jniLibs/*

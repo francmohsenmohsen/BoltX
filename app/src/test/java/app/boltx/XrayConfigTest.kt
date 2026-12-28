@@ -31,7 +31,7 @@ class XrayConfigTest {
         val cfg = JSONObject(XrayConfig.forLink(link, t))
         val proxy = cfg.getJSONArray("outbounds").getJSONObject(0)
         assertEquals("vless", proxy.getString("protocol"))
-        val user = proxy.getJSONObject("settings").getJSONArray("vnext").getJSONObject(0).getJSONArray("users").getJSONObject(0)
+        val user = proxy.getJSONObject("settings")
         assertEquals("xtls-rprx-vision", user.getString("flow"))
         val ss = proxy.getJSONObject("streamSettings")
         assertEquals("reality", ss.getString("security"))
@@ -55,7 +55,7 @@ class XrayConfigTest {
         val vmess = XrayConfig.outboundFromLink("vmess://" + B64.encode(vm.toByteArray()), t)
         assertEquals("vmess", vmess!!.getString("protocol"))
         val ss = XrayConfig.outboundFromLink("ss://" + B64.encode("aes-256-gcm:secret".toByteArray()).trimEnd('=') + "@s.example.com:8388#s", t)
-        assertEquals("aes-256-gcm", ss!!.getJSONObject("settings").getJSONArray("servers").getJSONObject(0).getString("method"))
+        assertEquals("aes-256-gcm", ss!!.getJSONObject("settings").getString("method"))
     }
 
     @Test fun warpAndFallbackChain() {
@@ -73,11 +73,11 @@ class XrayConfigTest {
         val cfg = JSONObject(XrayConfig.forSocksUpstream(10809, t.copy(blockAds = true, directList = listOf("example.ir", "10.0.0.0/8"))))
         val proxy = cfg.getJSONArray("outbounds").getJSONObject(0)
         assertEquals("socks", proxy.getString("protocol"))
-        assertEquals(10809, proxy.getJSONObject("settings").getJSONArray("servers").getJSONObject(0).getInt("port"))
+        assertEquals(10809, proxy.getJSONObject("settings").getInt("port"))
         val rules = cfg.getJSONObject("routing").getJSONArray("rules").toString()
         assertTrue(rules.contains("dns-out")); assertTrue(rules.contains("geosite:category-ads-all")); assertTrue(rules.contains("geoip:ir"))
         assertTrue(rules.contains("10.0.0.0/8")); assertTrue(rules.contains("example.ir"))
-        assertEquals("https://1.1.1.1/dns-query", cfg.getJSONObject("dns").getJSONArray("servers").getString(0))
+        assertEquals("1.1.1.1", cfg.getJSONObject("dns").getJSONArray("servers").getString(0))
     }
 
     @Test fun overridesAndInbounds() {
@@ -87,7 +87,7 @@ class XrayConfigTest {
         val tls = cfg.getJSONArray("outbounds").getJSONObject(0).getJSONObject("streamSettings").getJSONObject("tlsSettings")
         assertEquals("b.com", tls.getString("serverName")); assertEquals("safari", tls.getString("fingerprint"))
         assertEquals("h2", tls.getJSONArray("alpn").getString(0))
-        assertEquals(4, cfg.getJSONArray("outbounds").getJSONObject(0).getJSONObject("mux").getInt("concurrency"))
+        assertEquals(4, cfg.getJSONArray("outbounds").getJSONObject(0).getJSONObject("settings").getJSONObject("multiplex").getInt("maxInnerConns"))
         val inb = cfg.getJSONArray("inbounds")
         assertEquals(2, inb.length()); assertEquals(2080, inb.getJSONObject(0).getInt("port")); assertEquals("0.0.0.0", inb.getJSONObject(0).getString("listen"))
         assertEquals(10811, inb.getJSONObject(1).getInt("port"))
@@ -100,5 +100,25 @@ class XrayConfigTest {
         val outs = cfg.getJSONArray("outbounds")
         assertEquals("chain", outs.getJSONObject(0).getJSONObject("streamSettings").getJSONObject("sockopt").getString("dialerProxy"))
         assertEquals("chain", outs.getJSONObject(1).getString("tag"))
+    }
+
+    /** Xray 26 (the Patt core) refuses the legacy nested formats; none may appear in any generated config. */
+    @Test fun noLegacyFormats() {
+        val w = WarpProfile("cHJpdg==", "bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=", "172.16.0.2", null, listOf(1, 2, 3))
+        val vm = """{"v":"2","ps":"x","add":"v.example.com","port":"443","id":"11111111-2222-3333-4444-555555555555","aid":"0","net":"tcp","type":"none","tls":""}"""
+        val links = listOf(
+            "vless://11111111-2222-3333-4444-555555555555@1.2.3.4:443?type=tcp&security=reality&sni=a.com&pbk=K&sid=1&flow=xtls-rprx-vision#r",
+            "vmess://" + B64.encode(vm.toByteArray()),
+            "trojan://p@t.example.com:443?sni=t.example.com#t",
+            "ss://" + B64.encode("aes-256-gcm:secret".toByteArray()).trimEnd('=') + "@s.example.com:8388#s",
+        )
+        val all = t.copy(mux = true, blockAds = true, allowInsecure = true)
+        val cfgs = links.map { XrayConfig.forLink(it, all) } + links.map { XrayConfig.forPing(it, all)!! } +
+            XrayConfig.forSocksUpstream(10809, all) + XrayConfig.forWarp(w, all) + XrayConfig.forLink(links[0], all, Dialer.Socks(10809))
+        for (c in cfgs) {
+            for (bad in listOf("\"vnext\"", "\"servers\":[{\"address\"", "\"mux\"", "blackhole", "allowInsecure")) {
+                assertTrue("$bad in $c", !c.contains(bad))
+            }
+        }
     }
 }

@@ -90,7 +90,7 @@ object CoreSettingsSchema {
         Field("xudpConc", FieldKind.Number, L("هم‌زمانی XUDP", "XUDP concurrency"), null, "16", section = "mux", placeholder = "16", showIf = listOf(on("mux", "true"))),
         // DNS
         Field("dnsRemote", FieldKind.Text, L("DNS از راه تونل", "Remote DNS (through the tunnel)"),
-            L("DoH یا IP؛ مثلاً https://1.1.1.1/dns-query", "DoH or IP, e.g. https://1.1.1.1/dns-query"), "https://1.1.1.1/dns-query", section = "dns", placeholder = "https://…/dns-query"),
+            L("IP (از راه تونل) یا DoH؛ پیش‌فرض 1.1.1.1", "IP (asked through the tunnel) or DoH; default 1.1.1.1"), "1.1.1.1", section = "dns", placeholder = "1.1.1.1"),
         Field("dnsDirect", FieldKind.Text, L("DNS سایت‌های مستقیم", "Direct DNS"),
             L("برای سایت‌های ایرانی؛ localhost = DNS اپراتور", "For Iranian sites; localhost = your ISP's DNS"), "localhost", section = "dns", placeholder = "localhost"),
         // Routing
@@ -122,8 +122,8 @@ object CoreSettingsSchema {
 
     private val warp = listOf(
         Field("method", FieldKind.Choice, L("روش اتصال", "Connection method"),
-            L("MASQUE روی HTTP/2 همان روشی است که در ایران جواب می‌دهد", "MASQUE over HTTP/2 is the one that works in Iran"), "masque_h2",
-            listOf(o("masque_h2", "MASQUE · HTTP/2"), o("masque_h3", "MASQUE · HTTP/3"), o("wireguard", "WireGuard + نویز", "WireGuard + noise"))),
+            L("WireGuard + نویز روشی است که الان در ایران جواب می‌دهد", "WireGuard + noise is what currently works in Iran"), "wireguard",
+            listOf(o("wireguard", "WireGuard + نویز", "WireGuard + noise"), o("masque_h2", "MASQUE · HTTP/2"), o("masque_h3", "MASQUE · HTTP/3"))),
         Field("endpointMode", FieldKind.Choice, L("اندپوینت", "Endpoint"),
             L("خودکار: IPهای سالم کلادفلر اسکن می‌شوند", "Auto scans Cloudflare for a clean IP"), "auto",
             listOf(o("auto", "اسکن خودکار", "Auto scan"), o("manual", "دستی", "Manual"))),
@@ -217,6 +217,18 @@ object CoreSettingsSchema {
     /** All values of a core with defaults filled in. */
     fun values(coreId: String, saved: Map<String, String>?): Map<String, String> =
         fields(coreId).filter { it.kind != FieldKind.Action }.associate { it.key to (saved?.get(it.key) ?: it.default) }
+
+    /**
+     * build.8 saved every default along with any edit of a sheet. Two of those defaults were proven not to work
+     * on the user's network (remote DoH, WARP over MASQUE HTTP/2); once, they are dropped so the new defaults apply.
+     */
+    fun migrateBuild9(all: Map<String, Map<String, String>>): Map<String, Map<String, String>> = all.mapValues { (id, m) ->
+        when (id) {
+            "xray" -> if (m["dnsRemote"] == "https://1.1.1.1/dns-query") m - "dnsRemote" else m
+            "warp" -> if (m["method"] == "masque_h2") m - "method" else m
+            else -> m
+        }
+    }
 }
 
 val Context.coreSettingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "core_settings")
@@ -236,6 +248,15 @@ class CoreSettingsStore(private val ds: DataStore<Preferences>, private val scop
                         out[k.name.removePrefix("core_")] = o.keys().asSequence().associateWith { o.getString(it) }
                     }
                 }
+            }
+            val migKey = stringPreferencesKey("migrated_build9")
+            if (prefs[migKey] == null) {
+                val migrated = CoreSettingsSchema.migrateBuild9(out)
+                ds.edit { p ->
+                    for ((id, m) in migrated) if (m != out[id]) p[keyOf(id)] = JSONObject(m as Map<*, *>).toString()
+                    p[migKey] = "1"
+                }
+                out.putAll(migrated)
             }
             onLoaded(out)
         }

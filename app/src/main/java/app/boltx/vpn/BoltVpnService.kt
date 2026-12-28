@@ -107,6 +107,7 @@ class BoltVpnService : VpnService() {
         val xj = plan.optJSONObject("xray") ?: JSONObject()
         val logFile = xrayLogFile(this).also { it.parentFile?.mkdirs(); runCatching { it.writeText("") } }
         val tuning = XrayTuning.from({ xj.optString(it) }, plan.optBoolean("bypassIran", true), logFile.absolutePath)
+            .copy(pinCert = XrayCert::sha256)
         val upstream = if (tuning.socksPort == 10809) 10819 else 10809
         val lanternPort = if (tuning.socksPort == 10810) 10820 else 10810
         val net = NetKey.current(this)
@@ -122,6 +123,11 @@ class BoltVpnService : VpnService() {
         VpnBus.set { VpnBus.Status(ConnState.Connecting, coreId = steps.firstOrNull()?.getString("core"), socksPort = tuning.socksPort) }
         try {
             prepareXrayEnv()
+            VpnBus.log("vpn", "xray: SOCKS 127.0.0.1:${tuning.socksPort}, DNS remote ${tuning.dnsRemote} / direct ${tuning.dnsDirect}, " +
+                "Iran direct ${tuning.bypassIran}, fragment ${tuning.fragment}, mux ${tuning.mux}; upstream ports $upstream (WARP) $lanternPort (Lantern)")
+            // The TUN comes up first (key icon at once); BoltX's own uid is excluded, so the cores dial out directly
+            // and the TUN only carries other apps' traffic into Xray's SOCKS port.
+            establishTunnel(xj.optString("tunMtu").toIntOrNull()?.coerceIn(1280, 9000) ?: 1500, tuning.socksPort)
             var won: Win? = null
             var lastError = "no core connected"
             for (step in steps) {
@@ -144,8 +150,7 @@ class BoltVpnService : VpnService() {
                 stopAll()
             }
             if (!alive(gen)) return
-            val w = won ?: run { shutdown(lastError); return }
-            establishTunnel(xj.optString("tunMtu").toIntOrNull()?.coerceIn(1280, 9000) ?: 1500, tuning.socksPort)
+            val w = won ?: run { VpnBus.log("vpn", "no core connected: $lastError"); shutdown(lastError); return }
             if (plan.optString("launched") == "auto") getSharedPreferences("smart", MODE_PRIVATE).edit().putString(net, w.core).apply()
             val ms = System.currentTimeMillis() - started
             VpnBus.log("vpn", "connected with ${w.core}${w.via?.let { " via $it" } ?: ""}${w.route?.let { " · $it" } ?: ""} in $ms ms")
@@ -170,7 +175,7 @@ class BoltVpnService : VpnService() {
         if (!step.optBoolean("fallback") || !alive(c.gen)) return null
         VpnBus.log("xray", "direct timed out; retrying through WARP")
         VpnBus.set { it.copy(via = "warp") }
-        val dialer = if (c.w("method", "masque_h2") == "wireguard") {
+        val dialer = if (c.w("method", "wireguard") == "wireguard") {
             Dialer.Wg(wgProfile(c).copy(endpoint = c.w("endpoint").takeIf { c.w("endpointMode") == "manual" && it.isNotBlank() } ?: "engage.cloudflareclient.com:2408"))
         } else {
             masqueUp(c) ?: return null
@@ -202,7 +207,7 @@ class BoltVpnService : VpnService() {
     private fun want(c: Ctx) = when (c.w("scan", "balanced")) { "fast" -> 3; "deep" -> 8; else -> 5 }
 
     private fun connectWarp(c: Ctx): Win? {
-        val method = c.w("method", "masque_h2")
+        val method = c.w("method", "wireguard")
         if (method == "wireguard") return connectWarpWg(c)
         val route = masqueUp(c) ?: return null
         detail("Xray → MASQUE")
@@ -211,7 +216,7 @@ class BoltVpnService : VpnService() {
 
     /** Brings up usque on the upstream port with the first route that carries traffic; null if none did. */
     private fun masqueUp(c: Ctx): WarpRoute? {
-        val method = c.w("method", "masque_h2").let { if (it == "wireguard") "masque_h2" else it }
+        val method = c.w("method", "wireguard").let { if (it == "wireguard") "masque_h2" else it }
         val masque = Masque(this)
         detail(getString(R.string.warp_registering))
         masque.ensureAccount(c.w("license")) { VpnBus.log("warp", "account: $it") }
@@ -242,7 +247,7 @@ class BoltVpnService : VpnService() {
             stopProcs()
             val proc = masque.start(route, o, c.upstreamPort) {}
             synchronized(lock) { procs += proc }
-            if (waitSocks(c, c.upstreamPort, perTry) { !proc.alive }) {
+            if (waitSocks(c, c.upstreamPort, perTry, "warp") { !proc.alive }) {
                 if (c.w("learn", "true") == "true") learnedRoutes.remember("warp", c.net, route.encode())
                 VpnBus.log("warp", "carried traffic: ${route.label()}")
                 return route
@@ -336,8 +341,13 @@ class BoltVpnService : VpnService() {
         }
         synchronized(lock) { procs += proc }
         // First start fetches Lantern's config (through its own fronting); give it longer than one attempt.
-        val ok = waitSocks(c, c.lanternPort, maxOf(c.timeoutMs, 90000)) { !proc.alive || failed != null }
-        if (!ok) { failed?.let { throw IllegalStateException("Lantern: $it") }; return null }
+        // First start signs up and fetches Lantern's config through its own fronting; Zhian allows 180 s.
+        val ok = waitSocks(c, c.lanternPort, maxOf(c.timeoutMs, 180000), "lantern") { !proc.alive || failed != null }
+        if (!ok) {
+            failed?.let { throw IllegalStateException("Lantern: $it") }
+            if (!proc.alive) throw IllegalStateException("Lantern exited: ${proc.lastLine}")
+            return null
+        }
         detail("Xray → Lantern")
         return if (tryXray(XrayConfig.forSocksUpstream(c.lanternPort, c.tuning), c.timeoutMs, c)) Win("lantern") else null
     }
@@ -360,13 +370,20 @@ class BoltVpnService : VpnService() {
     }
 
     /** Waits until a real HTTPS request gets through SOCKS [port]; [failed] ends the wait early. */
-    private fun waitSocks(c: Ctx, port: Int, timeoutMs: Int, failed: () -> Boolean = { false }): Boolean {
+    private fun waitSocks(c: Ctx, port: Int, timeoutMs: Int, tag: String = "probe", failed: () -> Boolean = { false }): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
+        var tries = 0; var lastErr = ""
         while (alive(c.gen) && System.currentTimeMillis() < deadline && !failed()) {
             val left = (deadline - System.currentTimeMillis()).toInt().coerceIn(1000, 8000)
-            if (Probe.latency(port, left) != null) return true
+            val r = Probe.check(port, left)
+            tries++
+            if (r.isSuccess) { VpnBus.log(tag, "traffic OK through 127.0.0.1:$port (${r.getOrNull()} ms, try $tries)"); return true }
+            val err = r.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName } ?: "?"
+            if (err != lastErr || tries % 5 == 0) VpnBus.log(tag, "no traffic yet through 127.0.0.1:$port: $err")
+            lastErr = err
             Thread.sleep(400)
         }
+        VpnBus.log(tag, "gave up on 127.0.0.1:$port after ${timeoutMs / 1000} s: $lastErr")
         return false
     }
 
@@ -381,11 +398,15 @@ class BoltVpnService : VpnService() {
         synchronized(lock) { controller = ctl }
         try {
             ctl.startLoop(config, 0)
+            VpnBus.log("xray", "core started (${Libv2ray.checkVersionX()}), config ${config.length} bytes")
         } catch (t: Throwable) {
-            VpnBus.log("xray", "start failed: ${t.message}")
-            stopXray(); return false
+            // A config the core rejects is not a timeout: say exactly why.
+            VpnBus.log("xray", "core refused the config: ${t.message}")
+            stopXray()
+            throw IllegalStateException("xray: ${t.message}")
         }
-        if (waitSocks(c, c.tuning.socksPort, timeoutMs)) return true
+        if (waitSocks(c, c.tuning.socksPort, timeoutMs, "xray")) return true
+        runCatching { xrayLogFile(this).readLines().takeLast(5).forEach { VpnBus.log("xray-log", it) } }
         stopXray()
         return false
     }
@@ -400,10 +421,12 @@ class BoltVpnService : VpnService() {
             .addRoute("::", 0)
             .addDnsServer("1.1.1.1")
             .setBlocking(false)
-        runCatching { b.addDisallowedApplication(packageName) }
+        runCatching { b.addDisallowedApplication(packageName) }.onFailure { VpnBus.log("vpn", "could not exclude BoltX from its own VPN: ${it.message}") }
         if (Build.VERSION.SDK_INT >= 29) b.setMetered(false)
         b.setConfigureIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
-        val pfd = b.establish() ?: throw IllegalStateException("VPN permission missing")
+        val pfd = b.establish()
+        VpnBus.log("vpn", "establish(): ${if (pfd != null) "TUN up, fd ${pfd.fd}, mtu $mtu, app excluded" else "returned null (VPN permission missing)"}")
+        if (pfd == null) throw IllegalStateException("VPN permission missing")
         synchronized(lock) { tun = pfd }
         val conf = File(filesDir, "hev.yml")
         conf.writeText(
@@ -421,7 +444,9 @@ class BoltVpnService : VpnService() {
               log-level: warn
             """.trimIndent() + "\n",
         )
-        if (!TProxyService.TProxyStartService(conf.absolutePath, pfd.fd)) throw IllegalStateException("tun2socks failed to start")
+        val hevOk = TProxyService.TProxyStartService(conf.absolutePath, pfd.fd)
+        VpnBus.log("vpn", "hev-socks5-tunnel → 127.0.0.1:$socksPort: ${if (hevOk) "started" else "FAILED"}")
+        if (!hevOk) throw IllegalStateException("tun2socks failed to start")
         hevStarted = true
     }
 
