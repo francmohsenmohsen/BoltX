@@ -12,6 +12,7 @@ class NativeProc(
     private val cmd: List<String>,
     private val dir: File,
     private val env: Map<String, String> = emptyMap(),
+    private val unsetEnv: List<String> = emptyList(),
     private val onLine: (String) -> Unit = {},
 ) {
     @Volatile private var proc: Process? = null
@@ -22,7 +23,14 @@ class NativeProc(
         dir.mkdirs()
         val pb = ProcessBuilder(cmd).directory(dir).redirectErrorStream(true)
         pb.environment().putAll(env)
-        val p = pb.start()
+        unsetEnv.forEach { pb.environment().remove(it) }
+        val p = try {
+            pb.start()
+        } catch (e: Exception) {
+            VpnBus.log(tag, "could not start ${cmd.first()}: ${e.message}")
+            throw IllegalStateException("$tag: could not start its engine (${e.message})", e)
+        }
+        VpnBus.log(tag, "process started: ${File(cmd.first()).name} (exists=${File(cmd.first()).exists()}, exec=${File(cmd.first()).canExecute()})")
         proc = p
         Thread({
             runCatching {

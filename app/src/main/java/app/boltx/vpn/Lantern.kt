@@ -1,9 +1,15 @@
 package app.boltx.vpn
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.net.Inet4Address
+import java.security.KeyStore
+import java.security.cert.X509Certificate
 
 /** Settings of the Lantern sheet that the engine reads. */
 data class LanternOptions(
@@ -26,13 +32,22 @@ class Lantern(private val ctx: Context) {
     val available: Boolean get() = bin.exists()
 
     fun start(port: Int, o: LanternOptions, onEvent: (String, JSONObject) -> Unit): NativeProc {
-        val args = mutableListOf(bin.absolutePath, "-data", dir.absolutePath, "-socks", "127.0.0.1:$port", "-timeout", "120s")
+        dir.mkdirs()
+        val resolvers = resolvers()
+        val args = mutableListOf(bin.absolutePath, "-data", dir.absolutePath, "-socks", "127.0.0.1:$port", "-locale", "fa-IR")
+        if (resolvers.isNotEmpty()) args += listOf("-dns", resolvers.joinToString(","))
         if (o.location.isNotBlank()) args += listOf("-location", o.location)
         if (o.smartRouting) args += "-smart-routing"
         if (o.adBlock) args += "-ad-block"
         if (o.telemetry) args += "-telemetry"
-        val env = mapOf("HOME" to dir.absolutePath, "TMPDIR" to ctx.cacheDir.absolutePath)
-        return NativeProc("lantern", args, dir, env) { line ->
+        // A static linux Go binary on Android has no /etc/ssl and no /etc/resolv.conf: hand it the system CAs
+        // and the network's resolvers (as Zhian does).
+        val env = mutableMapOf("HOME" to dir.absolutePath, "TMPDIR" to ctx.cacheDir.absolutePath)
+        runCatching { writeCaBundle(caBundle) }.onFailure { VpnBus.log("lantern", "could not export system CAs: ${it.message}") }
+        if (caBundle.length() > 0) env["SSL_CERT_FILE"] = caBundle.absolutePath
+        SYSTEM_CA_DIRS.filter { File(it).isDirectory }.takeIf { it.isNotEmpty() }?.let { env["SSL_CERT_DIR"] = it.joinToString(":") }
+        VpnBus.log("lantern", "start: ${bin.name} socks 127.0.0.1:$port, resolvers ${resolvers.joinToString(" ")}, CAs ${if (caBundle.length() > 0) "exported" else "system dirs only"}")
+        return NativeProc("lantern", args, dir, env, unsetEnv = PROXY_VARS) { line ->
             if (line.startsWith("{")) runCatching {
                 val j = JSONObject(line)
                 val ev = j.optString("event")
@@ -40,6 +55,34 @@ class Lantern(private val ctx: Context) {
                 onEvent(ev, j)
             }
         }.start()
+    }
+
+    private val caBundle = File(dir, "ca-bundle.pem")
+
+    /** IPv4 resolvers of the active non-VPN network first, then public ones. */
+    private fun resolvers(): List<String> {
+        val device = runCatching {
+            val cm = ctx.getSystemService(ConnectivityManager::class.java)
+            val n = cm.activeNetwork
+            if (n == null || cm.getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) emptyList()
+            else cm.getLinkProperties(n)?.dnsServers?.filterIsInstance<Inet4Address>()?.mapNotNull { it.hostAddress }
+                ?.filter { !it.startsWith("127.") }.orEmpty()
+        }.getOrDefault(emptyList())
+        return (device + listOf("1.1.1.1", "8.8.8.8", "9.9.9.9")).distinct().take(5)
+    }
+
+    /** System CAs only (a user-installed CA is what an interception proxy installs). */
+    private fun writeCaBundle(target: File) {
+        val sb = StringBuilder()
+        val store = KeyStore.getInstance("AndroidCAStore").apply { load(null) }
+        for (alias in store.aliases()) {
+            if (!alias.startsWith("system:")) continue
+            val cert = store.getCertificate(alias) as? X509Certificate ?: continue
+            sb.append("-----BEGIN CERTIFICATE-----\n")
+            sb.append(Base64.encodeToString(cert.encoded, Base64.NO_WRAP).chunked(64).joinToString("\n"))
+            sb.append("\n-----END CERTIFICATE-----\n")
+        }
+        if (sb.isNotEmpty()) target.writeText(sb.toString())
     }
 
     private fun saveServers(list: JSONArray) {
@@ -57,4 +100,9 @@ class Lantern(private val ctx: Context) {
     }.getOrDefault(emptyList())
 
     fun resetAccount() { dir.deleteRecursively(); prefs.edit().clear().apply() }
+
+    private companion object {
+        val SYSTEM_CA_DIRS = listOf("/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts")
+        val PROXY_VARS = listOf("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy")
+    }
 }

@@ -81,6 +81,9 @@ jobs:
       - name: Unit tests (link parser, Xray config, X25519)
         run: gradle --no-daemon :app:testDebugUnitTest --tests 'app.boltx.XrayLinkParserTest' --tests 'app.boltx.XrayConfigTest' --tests 'app.boltx.ScannerTest'
 
+      - name: Xray end-to-end (generated configs run in the shipped Patt core, real traffic through them)
+        run: scripts/xray-e2e.sh
+
       - name: Assemble release
         run: gradle --no-daemon :app:assembleRelease
 
@@ -111,7 +114,7 @@ jobs:
           name: BoltX ${{ env.VERSION_NAME }} (build ${{ github.run_number }})
           prerelease: true
           body: |
-            BoltX ${{ env.VERSION_NAME }} build ${{ github.run_number }} — WARP over MASQUE (HTTP/2 default, HTTP/3, or WireGuard+noise) with endpoint scan, SNI list, WARP+ key and learned routes per network; Xray tab with subscriptions, QR, search, delay test/TCPing and full advanced settings; Lantern core (v11.0.1, free tier). Other cores are marked «به‌زودی» (coming soon).
+            BoltX ${{ env.VERSION_NAME }} build ${{ github.run_number }} — connection fixes: Xray configs now use the flat format the Xray 26 core requires (build.8 configs were refused by the core, so Xray, WARP and Lantern all failed), the VPN key icon appears at once (TUN first), plain DNS through the tunnel by default, Lantern rebuilt the way Zhian's working Lantern is built, and every step is logged in Settings → Logs. Other cores are marked «به‌زودی» (coming soon).
             arm64-v8a: most modern phones. armeabi-v7a: older 32-bit phones. universal: any device.
           files: |
             dist/*.apk

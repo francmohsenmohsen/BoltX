@@ -54,6 +54,14 @@ object Probe {
         Trace(map["ip"] ?: return null, map["loc"]?.lowercase()?.takeIf { it.length == 2 && it != "xx" })
     }.getOrNull()
 
+    /** Like [latency], but keeps the reason of a failure for the logs. */
+    fun check(socksPort: Int, timeoutMs: Int = 6000): Result<Int> = runCatching {
+        httpsGet("www.gstatic.com", "/generate_204", socksPort, timeoutMs.coerceAtMost(10000)).first.toInt()
+    }.recoverCatching {
+        // A second, independent target: gstatic can be refused by a server's own outbound policy.
+        httpsGet("www.cloudflare.com", "/cdn-cgi/trace", socksPort, timeoutMs.coerceAtMost(10000)).first.toInt()
+    }
+
     /** Round-trip latency of a tiny HTTPS request through the tunnel, or null on failure. */
     fun latency(socksPort: Int, timeoutMs: Int = 6000): Int? = runCatching {
         httpsGet("www.gstatic.com", "/generate_204", socksPort, timeoutMs.coerceAtMost(10000)).first.toInt()

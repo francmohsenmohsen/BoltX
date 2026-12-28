@@ -90,7 +90,7 @@ object CoreSettingsSchema {
         Field("xudpConc", FieldKind.Number, L("هم‌زمانی XUDP", "XUDP concurrency"), null, "16", section = "mux", placeholder = "16", showIf = listOf(on("mux", "true"))),
         // DNS
         Field("dnsRemote", FieldKind.Text, L("DNS از راه تونل", "Remote DNS (through the tunnel)"),
-            L("DoH یا IP؛ مثلاً https://1.1.1.1/dns-query", "DoH or IP, e.g. https://1.1.1.1/dns-query"), "https://1.1.1.1/dns-query", section = "dns", placeholder = "https://…/dns-query"),
+            L("IP (از راه تونل) یا DoH؛ پیش‌فرض 1.1.1.1", "IP (asked through the tunnel) or DoH; default 1.1.1.1"), "1.1.1.1", section = "dns", placeholder = "1.1.1.1"),
         Field("dnsDirect", FieldKind.Text, L("DNS سایت‌های مستقیم", "Direct DNS"),
             L("برای سایت‌های ایرانی؛ localhost = DNS اپراتور", "For Iranian sites; localhost = your ISP's DNS"), "localhost", section = "dns", placeholder = "localhost"),
         // Routing
@@ -216,7 +216,13 @@ object CoreSettingsSchema {
 
     /** All values of a core with defaults filled in. */
     fun values(coreId: String, saved: Map<String, String>?): Map<String, String> =
-        fields(coreId).filter { it.kind != FieldKind.Action }.associate { it.key to (saved?.get(it.key) ?: it.default) }
+        fields(coreId).filter { it.kind != FieldKind.Action }.associate { f ->
+            val v = saved?.get(f.key)
+            // build.8 saved its old DoH default with every edit of the sheet; it is replaced by the new default.
+            f.key to ((if (coreId == "xray" && f.key == "dnsRemote" && v == OLD_DNS_REMOTE_DEFAULT) null else v) ?: f.default)
+        }
+
+    private const val OLD_DNS_REMOTE_DEFAULT = "https://1.1.1.1/dns-query"
 }
 
 val Context.coreSettingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "core_settings")

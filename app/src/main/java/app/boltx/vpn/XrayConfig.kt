@@ -22,7 +22,7 @@ data class XrayTuning(
     val mux: Boolean = false,
     val muxConcurrency: Int = 8,
     val xudpConcurrency: Int = 16,
-    val dnsRemote: String = "https://1.1.1.1/dns-query",
+    val dnsRemote: String = DEFAULT_DNS_REMOTE,
     val dnsDirect: String = "localhost",
     val blockAds: Boolean = false,
     val domainStrategy: String = "AsIs",
@@ -37,8 +37,16 @@ data class XrayTuning(
     val logLevel: String = "warning",
     val logFile: String? = null,
     val bypassIran: Boolean = true,
+    /**
+     * "Allow insecure" for TLS: Xray 26 removed `allowInsecure`, so the server's own certificate is pinned instead
+     * (its SHA-256, fetched with Libv2ray.fetchTlsCertSha256). Returns null when the certificate could not be read.
+     */
+    val pinCert: ((host: String, port: Int, sni: String) -> String?)? = null,
 ) {
     companion object {
+        /** Plain DNS to 1.1.1.1, asked through the proxy (as v2rayNG does); DoH endpoints are often blocked in Iran. */
+        const val DEFAULT_DNS_REMOTE = "1.1.1.1"
+
         /** From the sheet's string values (defaults filled in by CoreSettingsSchema.values). */
         fun from(v: (String) -> String, bypassIran: Boolean, logFile: String?): XrayTuning {
             fun b(k: String) = v(k) == "true"
@@ -57,7 +65,7 @@ data class XrayTuning(
                 mux = b("mux"),
                 muxConcurrency = i("muxConc", 8, 1..1024),
                 xudpConcurrency = i("xudpConc", 16, 1..1024),
-                dnsRemote = v("dnsRemote").trim().ifBlank { "https://1.1.1.1/dns-query" },
+                dnsRemote = v("dnsRemote").trim().ifBlank { DEFAULT_DNS_REMOTE },
                 dnsDirect = v("dnsDirect").trim().ifBlank { "localhost" },
                 blockAds = b("blockAds"),
                 domainStrategy = v("domainStrategy").ifBlank { "AsIs" },
@@ -157,16 +165,18 @@ object XrayConfig {
 
     private fun socksOutbound(tag: String, port: Int) = JSONObject()
         .put("tag", tag).put("protocol", "socks")
-        .put("settings", JSONObject().put("servers", JSONArray().put(JSONObject().put("address", "127.0.0.1").put("port", port))))
+        .put("settings", JSONObject().put("address", "127.0.0.1").put("port", port))
 
     private fun isIpRule(s: String) = s.startsWith("geoip:") || Regex("^[0-9a-fA-F:.]+(/\\d+)?$").matches(s) && (s.contains('.') || s.contains(':'))
 
     private fun full(proxy: JSONObject, extra: List<JSONObject>, t: XrayTuning): String {
         val outbounds = JSONArray().put(proxy)
         extra.forEach { outbounds.put(it) }
-        outbounds.put(JSONObject().put("tag", "direct").put("protocol", "freedom")
-            .put("settings", JSONObject().put("domainStrategy", if (t.ipv6) "UseIP" else "UseIPv4")))
-        outbounds.put(JSONObject().put("tag", "block").put("protocol", "blackhole"))
+        // Xray 26: domainStrategy lives in sockopt, and "blackhole" is a freedom outbound with a block firewall rule.
+        outbounds.put(JSONObject().put("tag", "direct").put("protocol", "freedom").put("settings", JSONObject())
+            .put("streamSettings", JSONObject().put("sockopt", JSONObject().put("domainStrategy", if (t.ipv6) "UseIP" else "UseIPv4"))))
+        outbounds.put(JSONObject().put("tag", "block").put("protocol", "freedom")
+            .put("settings", JSONObject().put("firewall", JSONArray().put(JSONObject().put("action", "block")))))
         outbounds.put(JSONObject().put("tag", "dns-out").put("protocol", "dns"))
 
         val inboundTags = JSONArray().put("socks")
@@ -252,8 +262,8 @@ object XrayConfig {
         val noise = JSONObject()
             .put("tag", noiseTag)
             .put("protocol", "freedom")
+            .put("streamSettings", JSONObject().put("sockopt", JSONObject().put("domainStrategy", "ForceIPv4")))
             .put("settings", JSONObject()
-                .put("domainStrategy", "ForceIPv4")
                 .put("noises", JSONArray()
                     .put(JSONObject().put("type", "rand").put("packet", "50-100").put("delay", "10-20"))
                     .put(JSONObject().put("type", "rand").put("packet", "50-100").put("delay", "10-20"))))
@@ -296,18 +306,20 @@ object XrayConfig {
         val user = dec(main.substringBeforeLast('@'))
         val (host, port) = hostPort(main.substringAfterLast('@').trimEnd('/'))
         val settings = if (proto == "vless") {
-            val u = JSONObject().put("id", user).put("encryption", q["encryption"]?.ifBlank { null } ?: "none")
+            // Xray 26 (the Patt core) only takes flat outbound settings; "vnext"/"servers" fail to load.
+            val u = JSONObject().put("address", host).put("port", port).put("id", user)
+                .put("encryption", q["encryption"]?.ifBlank { null } ?: "none").put("level", 8)
             q["flow"]?.takeIf { it.isNotBlank() }?.let { u.put("flow", it) }
-            JSONObject().put("vnext", JSONArray().put(JSONObject().put("address", host).put("port", port).put("users", JSONArray().put(u))))
+            u
         } else {
-            JSONObject().put("servers", JSONArray().put(JSONObject().put("address", host).put("port", port).put("password", user)))
+            JSONObject().put("address", host).put("port", port).put("password", user).put("level", 8)
         }
         val security = q["security"]?.ifBlank { null } ?: if (proto == "trojan") "tls" else "none"
         val ss = stream(
             network = q["type"] ?: "tcp", security = security, host = q["host"], path = q["path"],
             serviceName = q["servicename"], mode = q["mode"], headerType = q["headertype"],
             sni = q["sni"] ?: q["peer"], fp = q["fp"], alpn = q["alpn"], pbk = q["pbk"], sid = q["sid"], spx = q["spx"],
-            insecure = q["allowinsecure"] == "1" || q["insecure"] == "1", t = t, fallbackSni = host,
+            insecure = q["allowinsecure"] == "1" || q["insecure"] == "1", t = t, fallbackSni = host, fallbackPort = port,
         )
         val out = JSONObject().put("tag", "proxy").put("protocol", proto).put("settings", settings).put("streamSettings", ss)
         maybeMux(out, ss, q["flow"], t)
@@ -319,15 +331,15 @@ object XrayConfig {
         val j = JSONObject(js)
         val host = j.getString("add")
         val port = j.get("port").toString().toInt()
-        val user = JSONObject().put("id", j.getString("id")).put("alterId", j.opt("aid")?.toString()?.toIntOrNull() ?: 0)
-            .put("security", j.optString("scy").ifBlank { "auto" })
-        val settings = JSONObject().put("vnext", JSONArray().put(JSONObject().put("address", host).put("port", port).put("users", JSONArray().put(user))))
+        // Flat settings (Xray 26). VMess AEAD only: alterId is gone from the core.
+        val settings = JSONObject().put("address", host).put("port", port).put("id", j.getString("id"))
+            .put("security", j.optString("scy").ifBlank { "auto" }).put("level", 8)
         val ss = stream(
             network = j.optString("net").ifBlank { "tcp" }, security = j.optString("tls").ifBlank { "none" },
             host = j.optString("host"), path = j.optString("path"), serviceName = j.optString("path"),
             mode = j.optString("mode").ifBlank { null }, headerType = j.optString("type"), sni = j.optString("sni").ifBlank { null },
             fp = j.optString("fp").ifBlank { null }, alpn = j.optString("alpn").ifBlank { null }, pbk = j.optString("pbk").ifBlank { null },
-            sid = j.optString("sid").ifBlank { null }, spx = j.optString("spx").ifBlank { null }, insecure = false, t = t, fallbackSni = host,
+            sid = j.optString("sid").ifBlank { null }, spx = j.optString("spx").ifBlank { null }, insecure = false, t = t, fallbackSni = host, fallbackPort = port,
         )
         val out = JSONObject().put("tag", "proxy").put("protocol", "vmess").put("settings", settings).put("streamSettings", ss)
         maybeMux(out, ss, null, t)
@@ -346,25 +358,28 @@ object XrayConfig {
         val method = creds.substringBefore(':')
         val password = creds.substringAfter(':')
         val (host, port) = hostPort(hp.trimEnd('/'))
-        val settings = JSONObject().put("servers", JSONArray().put(JSONObject()
-            .put("address", host).put("port", port).put("method", method).put("password", password)))
+        val settings = JSONObject().put("address", host).put("port", port).put("method", method).put("password", password).put("level", 8)
         val out = JSONObject().put("tag", "proxy").put("protocol", "shadowsocks").put("settings", settings)
             .put("streamSettings", JSONObject().put("network", "tcp"))
         maybeMux(out, out.getJSONObject("streamSettings"), null, t)
         return out
     }
 
+    /** Xray 26 ignores the outbound-level "mux"; Multiplex lives in settings.multiplex of VLESS / VMess. */
     private fun maybeMux(out: JSONObject, ss: JSONObject, flow: String?, t: XrayTuning) {
         val net = ss.optString("network")
-        if (t.mux && flow.isNullOrBlank() && ss.optString("security") != "reality" && net != "xhttp") {
-            out.put("mux", JSONObject().put("enabled", true).put("concurrency", t.muxConcurrency).put("xudpConcurrency", t.xudpConcurrency))
+        val proto = out.optString("protocol")
+        if (t.mux && (proto == "vless" || proto == "vmess") && flow.isNullOrBlank() && ss.optString("security") != "reality" && net != "xhttp") {
+            out.getJSONObject("settings").put("multiplex", JSONObject()
+                .put("maxInnerConns", t.muxConcurrency.coerceIn(1, 1024))
+                .put("xudpMaxInnerConns", t.xudpConcurrency.coerceIn(1, 1024)))
         }
     }
 
     private fun stream(
         network: String, security: String, host: String?, path: String?, serviceName: String?, mode: String?,
         headerType: String?, sni: String?, fp: String?, alpn: String?, pbk: String?, sid: String?, spx: String?,
-        insecure: Boolean, t: XrayTuning, fallbackSni: String,
+        insecure: Boolean, t: XrayTuning, fallbackSni: String, fallbackPort: Int = 443,
     ): JSONObject {
         val net = when (network.lowercase()) {
             "raw", "tcp", "" -> "tcp"
@@ -394,7 +409,10 @@ object XrayConfig {
             "tls" -> {
                 ss.put("security", "tls")
                 val tls = JSONObject().put("serverName", serverName).put("fingerprint", fingerprint)
-                    .put("allowInsecure", insecure || t.allowInsecure)
+                if (insecure || t.allowInsecure) {
+                    // Xray 26 rejects "allowInsecure"; pin the certificate the server shows instead.
+                    t.pinCert?.invoke(fallbackSni, fallbackPort, serverName)?.let { tls.put("pinnedPeerCertSha256", it) }
+                }
                 alpnList?.takeIf { it.isNotBlank() }?.let { a -> tls.put("alpn", JSONArray(a.split(',').map { it.trim() })) }
                 ss.put("tlsSettings", tls)
             }

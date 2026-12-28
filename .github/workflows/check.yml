@@ -80,6 +80,9 @@ jobs:
       - name: Unit tests (link parser, Xray config, X25519)
         run: gradle --no-daemon :app:testDebugUnitTest --tests 'app.boltx.XrayLinkParserTest' --tests 'app.boltx.XrayConfigTest' --tests 'app.boltx.ScannerTest'
 
+      - name: Xray end-to-end (generated configs run in the shipped Patt core, real traffic through them)
+        run: scripts/xray-e2e.sh
+
       - name: Assemble release
         run: gradle --no-daemon :app:assembleRelease
 

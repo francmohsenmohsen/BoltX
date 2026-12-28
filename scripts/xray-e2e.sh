@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# End-to-end check of BoltX's generated Xray configs in the same core the APK ships (patterniha's
+# AndroidLibXrayLite + Xray-core, built for the CI host): a local VLESS-REALITY-Vision and VMess server,
+# then each generated config is started through libv2ray's StartLoop / MeasureOutboundDelay and real
+# HTTPS (and a UDP DNS query) is sent through its SOCKS port. Fails the build if any of it does not work.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+ROOT="$PWD"; W="$ROOT/.natives/e2e"; rm -rf "$W"; mkdir -p "$W/assets"
+XRAY_TAG=v26.12.27
+curl -fsSL "https://codeload.github.com/patterniha/AndroidLibXrayLite/tar.gz/refs/tags/$XRAY_TAG" | tar xz -C "$W"
+LIB="$W/AndroidLibXrayLite-${XRAY_TAG#v}"
+mkdir -p "$LIB/cmd/harness" && cp "$ROOT/scripts/xray-e2e/harness.go" "$LIB/cmd/harness/main.go"
+export GOTOOLCHAIN=local GOFLAGS=-mod=mod CGO_ENABLED=0
+unset GOOS GOARCH GOARM CC CXX
+( cd "$LIB" && go build -o "$W/harness" ./cmd/harness && go build -o "$W/xray" github.com/xtls/xray-core/main )
+unzip -q -o -j app/libs/libv2ray.aar 'assets/geoip.dat' 'assets/geosite.dat' -d "$W/assets"
+
+keys=$("$W/xray" x25519); PRIV=$(echo "$keys" | awk -F': ' '/PrivateKey/{print $2}'); PUB=$(echo "$keys" | awk -F': ' '/Password|PublicKey/{print $2}' | head -1)
+UUID=$("$W/xray" uuid)
+cat > "$W/server.json" <<JSON
+{"log":{"loglevel":"warning"},"inbounds":[
+{"port":24433,"listen":"127.0.0.1","protocol":"vless","settings":{"clients":[{"id":"$UUID","flow":"xtls-rprx-vision"}],"decryption":"none"},
+ "streamSettings":{"network":"tcp","security":"reality","realitySettings":{"dest":"www.speedtest.net:443","serverNames":["www.speedtest.net"],"privateKey":"$PRIV","shortIds":["ab12"]}}},
+{"port":20086,"listen":"127.0.0.1","protocol":"vmess","settings":{"clients":[{"id":"$UUID"}]},"streamSettings":{"network":"tcp"}}],
+"outbounds":[{"protocol":"freedom"}]}
+JSON
+echo '{"inbounds":[{"port":10870,"listen":"127.0.0.1","protocol":"socks","settings":{"udp":true}}],"outbounds":[{"protocol":"freedom"}]}' > "$W/up.json"
+"$W/xray" run -c "$W/server.json" > "$W/server.log" 2>&1 & SRV=$!
+"$W/xray" run -c "$W/up.json" > "$W/up.log" 2>&1 & UP=$!
+trap 'kill $SRV $UP 2>/dev/null || true' EXIT
+echo "vless://$UUID@127.0.0.1:24433?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.speedtest.net&fp=chrome&pbk=$PUB&sid=ab12&type=tcp&headerType=none#fi" > "$W/vless.txt"
+python3 -c "import json,base64,sys;print('vmess://'+base64.b64encode(json.dumps({'v':'2','ps':'vm','add':'127.0.0.1','port':'20086','id':sys.argv[1],'aid':'0','scy':'auto','net':'tcp','type':'none','tls':''}).encode()).decode())" "$UUID" > "$W/vmess.txt"
+sleep 2
+
+BOLTX_E2E_DIR="$W" gradle --no-daemon -q :app:testDebugUnitTest --tests 'app.boltx.XrayE2eDump'
+fail=0
+for p in vless vmess; do
+  out=$("$W/harness" delay "$W/assets" "$W/$p-ping.json" https://www.gstatic.com/generate_204 2>&1 | tail -1)
+  echo "delay test $p: $out"; [[ "$out" =~ ^delay\ [1-9][0-9]*\ \<nil\> ]] || fail=1
+done
+for f in vless-full vmess-full vmess-allopts socks-upstream vless-via-socks; do
+  "$W/harness" run "$W/assets" "$W/$f.json" > "$W/run-$f.log" 2>&1 & pid=$!
+  sleep 2
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 --socks5-hostname 127.0.0.1:10808 https://www.gstatic.com/generate_204 || true)
+  dns=$(timeout 15 python3 scripts/xray-e2e/udpdns.py www.google.com 2>&1 || true)
+  echo "$f: HTTPS $code; UDP DNS via tunnel: $dns"
+  kill $pid; wait $pid 2>/dev/null || true
+  [ "$code" = 204 ] || { fail=1; cat "$W/run-$f.log"; }
+  case "$f" in *full|*allopts) [[ "$dns" == answers* ]] || fail=1 ;; esac
+done
+[ $fail = 0 ] && echo "Xray end-to-end: all generated configs start in the Patt core and carry traffic" || { echo "Xray end-to-end FAILED"; exit 1; }

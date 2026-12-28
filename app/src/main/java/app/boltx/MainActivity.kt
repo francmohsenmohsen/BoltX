@@ -41,6 +41,7 @@ import app.boltx.vpn.LearnedRoutes
 import app.boltx.vpn.Masque
 import app.boltx.vpn.Plan
 import app.boltx.vpn.VpnBus
+import app.boltx.vpn.XrayCert
 import app.boltx.vpn.XrayConfig
 import app.boltx.vpn.XrayTuning
 import com.google.zxing.BinaryBitmap
@@ -232,7 +233,7 @@ class MainActivity : ComponentActivity() {
 
     private fun xrayTuning(): XrayTuning {
         val v = CoreSettingsSchema.values("xray", vm.state.coreSettings["xray"])
-        return XrayTuning.from({ v[it].orEmpty() }, bypassIran = false, logFile = null).copy(mux = false)
+        return XrayTuning.from({ v[it].orEmpty() }, bypassIran = false, logFile = null).copy(mux = false, pinCert = XrayCert::sha256)
     }
 
     private val tools = object : XrayTools {
@@ -246,10 +247,14 @@ class MainActivity : ComponentActivity() {
                     servers.map { srv ->
                         async {
                             gate.withPermit {
+                                // Runs without the VPN: the core dials from BoltX's own process, directly.
                                 val ms = runCatching {
-                                    val cfg = XrayConfig.forPing(srv.raw, tuning) ?: return@runCatching -1L
+                                    val cfg = XrayConfig.forPing(srv.raw, tuning) ?: throw IllegalArgumentException("unsupported link")
                                     libv2ray.Libv2ray.measureOutboundDelay(cfg, XrayConfig.TEST_URL)
+                                }.onFailure { e ->
+                                    VpnBus.log("delay", "${srv.remark.ifBlank { srv.host }}: ${e.message ?: e.javaClass.simpleName}")
                                 }.getOrDefault(-1L)
+                                if (ms > 0) VpnBus.log("delay", "${srv.remark.ifBlank { srv.host }}: $ms ms")
                                 withContext(Dispatchers.Main) { onResult(srv.id, if (ms <= 0) -1 else ms.toInt()) }
                             }
                         }
