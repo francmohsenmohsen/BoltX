@@ -82,8 +82,10 @@ object Warp {
     /** A plain socket whose first write (the ClientHello) leaves in small, spaced pieces. */
     private class FragSocket : Socket() {
         private var out: OutputStream? = null
-        override fun getOutputStream(): OutputStream = out ?: object : OutputStream() {
-            private val inner = super@FragSocket.getOutputStream()
+        override fun getOutputStream(): OutputStream {
+            out?.let { return it }
+            val inner: OutputStream = super.getOutputStream()
+            return object : OutputStream() {
             private var first = true
             override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
             override fun write(b: ByteArray, off: Int, len: Int) {
@@ -100,7 +102,8 @@ object Warp {
             }
             override fun flush() = inner.flush()
             override fun close() = inner.close()
-        }.also { out = it }
+            }.also { out = it }
+        }
     }
 
     /**
