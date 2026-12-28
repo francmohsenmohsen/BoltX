@@ -26,7 +26,7 @@ curl -fsSL -o .natives/hev.tar.xz "https://github.com/heiher/hev-socks5-tunnel/r
 echo "$HEV_SHA  .natives/hev.tar.xz" | sha256sum -c
 rm -rf .natives/hev && mkdir -p .natives/hev && tar -xJf .natives/hev.tar.xz -C .natives/hev --strip-components=1
 ( cd .natives/hev && "$NDK/ndk-build" NDK_PROJECT_PATH=. APP_BUILD_SCRIPT=Android.mk NDK_APPLICATION_MK=Application.mk \
-    "APP_ABI=arm64-v8a armeabi-v7a" APP_PLATFORM=android-24 APP_MODULES=hev-socks5-tunnel \
+    "APP_ABI=arm64-v8a armeabi-v7a" APP_PLATFORM=android-29 APP_MODULES=hev-socks5-tunnel \
     NDK_LIBS_OUT=out/libs NDK_OUT=out/obj \
     "APP_CFLAGS=-O3 -DPKGNAME=app/boltx/vpn -DCLSNAME=TProxyService" \
     "APP_LDFLAGS=-Wl,--build-id=none -Wl,--hash-style=gnu" -j"$(nproc)" )

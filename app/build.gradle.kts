@@ -21,7 +21,7 @@ android {
 
     defaultConfig {
         applicationId = "app.boltx"
-        minSdk = 24
+        minSdk = 29 // libv2ray.aar (Patt build) declares minSdk 29 (Android 10)
         targetSdk = 35
         versionCode = buildNumber
         versionName = "0.1.0"
