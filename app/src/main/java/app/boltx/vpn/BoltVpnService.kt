@@ -175,7 +175,7 @@ class BoltVpnService : VpnService() {
         if (!step.optBoolean("fallback") || !alive(c.gen)) return null
         VpnBus.log("xray", "direct timed out; retrying through WARP")
         VpnBus.set { it.copy(via = "warp") }
-        val dialer = if (c.w("method", "masque_h2") == "wireguard") {
+        val dialer = if (c.w("method", "wireguard") == "wireguard") {
             Dialer.Wg(wgProfile(c).copy(endpoint = c.w("endpoint").takeIf { c.w("endpointMode") == "manual" && it.isNotBlank() } ?: "engage.cloudflareclient.com:2408"))
         } else {
             masqueUp(c) ?: return null
@@ -207,7 +207,7 @@ class BoltVpnService : VpnService() {
     private fun want(c: Ctx) = when (c.w("scan", "balanced")) { "fast" -> 3; "deep" -> 8; else -> 5 }
 
     private fun connectWarp(c: Ctx): Win? {
-        val method = c.w("method", "masque_h2")
+        val method = c.w("method", "wireguard")
         if (method == "wireguard") return connectWarpWg(c)
         val route = masqueUp(c) ?: return null
         detail("Xray → MASQUE")
@@ -216,7 +216,7 @@ class BoltVpnService : VpnService() {
 
     /** Brings up usque on the upstream port with the first route that carries traffic; null if none did. */
     private fun masqueUp(c: Ctx): WarpRoute? {
-        val method = c.w("method", "masque_h2").let { if (it == "wireguard") "masque_h2" else it }
+        val method = c.w("method", "wireguard").let { if (it == "wireguard") "masque_h2" else it }
         val masque = Masque(this)
         detail(getString(R.string.warp_registering))
         masque.ensureAccount(c.w("license")) { VpnBus.log("warp", "account: $it") }
