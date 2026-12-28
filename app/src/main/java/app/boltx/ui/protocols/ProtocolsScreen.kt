@@ -107,21 +107,21 @@ fun ProtocolsScreen(state: AppState, onConnectWith: (String) -> Unit) {
                         Box(contentAlignment = Alignment.Center) {
                             // Soft halo in the logo's brand colour.
                             Box(
-                                Modifier.size(132.dp).background(
+                                Modifier.size(124.dp).background(
                                     Brush.radialGradient(listOf(accent.copy(alpha = if (selected) 0.38f else 0.18f), Color.Transparent)),
                                     CircleShape,
                                 ),
                             )
                             CoreLogo(core, 100.dp, selected = selected, ring = accent)
                         }
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(2.dp))
                         T(if (fa) core.nameFa else core.nameEn, size = 18.sp, weight = FontWeight.Bold)
                         val ping = livePingFor(state, core)
                         T(
                             if (!core.attached) s("soon") else ping?.let { "\u200E$it ms" } ?: s("ready"),
                             color = if (core.attached) BX.Muted else BX.Faint, size = 13.sp,
                         )
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(6.dp))
                         val btnColor by animateColorAsState(
                             if (!core.attached) Color.White.copy(alpha = 0.08f) else if (selected) accent else accent.copy(alpha = 0.25f), label = "btn",
                         )
