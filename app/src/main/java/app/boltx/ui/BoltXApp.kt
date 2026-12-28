@@ -80,6 +80,7 @@ import app.boltx.ui.protocols.CoreSettingsSheet
 import app.boltx.ui.protocols.ProtocolsScreen
 import androidx.activity.compose.BackHandler
 import app.boltx.ui.settings.SettingsScreen
+import app.boltx.ui.settings.LogsSheet
 import app.boltx.ui.theme.BX
 import app.boltx.ui.theme.T
 import app.boltx.ui.theme.Vazirmatn
@@ -93,10 +94,28 @@ enum class Tab(val key: String, val icon: ImageVector) {
     Settings("tab_settings", Icons.Rounded.Settings),
 }
 
+/** Things only the Activity can do (camera, pickers, share sheet). A no-op version is used in screenshot tests. */
+interface Platform {
+    fun scanQr(onText: (String) -> Unit) {}
+    fun qrFromImage(onText: (String) -> Unit) {}
+    fun share(text: String) {}
+    fun openVpnSystemSettings() {}
+    fun xrayLog(): String = ""
+}
+
+object NoPlatform : Platform
+
 @Composable
-fun BoltXApp(state: AppState, startTab: Tab = Tab.Home, settingsAdvancedOpen: Boolean = false, coreSheetMoreOpen: Boolean = false) {
+fun BoltXApp(
+    state: AppState,
+    platform: Platform = NoPlatform,
+    startTab: Tab = Tab.Home,
+    settingsAdvancedOpen: Boolean = false,
+    coreSheetMoreOpen: Boolean = false,
+    logsOpen: Boolean = false,
+) {
     var tab by rememberSaveable { mutableStateOf(startTab) }
-    var picker by remember { mutableStateOf(false) }
+    var logs by remember { mutableStateOf(logsOpen) }
     val dir = if (state.lang == Lang.FA) LayoutDirection.Rtl else LayoutDirection.Ltr
 
     CompositionLocalProvider(LocalLang provides state.lang, LocalLayoutDirection provides dir) {
@@ -127,32 +146,33 @@ fun BoltXApp(state: AppState, startTab: Tab = Tab.Home, settingsAdvancedOpen: Bo
                     label = "tabs",
                 ) { t ->
                     when (t) {
-                        Tab.Home -> HomeScreen(state, onOpenProtocols = { tab = Tab.Protocols }, onPickCountry = { picker = true })
+                        Tab.Home -> HomeScreen(state, onOpenProtocols = { tab = Tab.Protocols }, onOpenXray = { tab = Tab.Xray })
                         Tab.Protocols -> ProtocolsScreen(state) { id ->
                             state.selectCore(id)
                             tab = Tab.Home
                             if (state.conn == ConnState.Idle) state.toggleConnection()
                         }
-                        Tab.Xray -> XrayScreen(state)
-                        Tab.Settings -> SettingsScreen(state, onPickCountry = { picker = true }, initiallyAdvanced = settingsAdvancedOpen)
+                        Tab.Xray -> XrayScreen(state, platform)
+                        Tab.Settings -> SettingsScreen(state, platform, onOpenLogs = { logs = true }, initiallyAdvanced = settingsAdvancedOpen)
                     }
                 }
                 BottomBar(tab) { tab = it }
             }
 
-            AnimatedVisibility(picker, enter = fadeIn(), exit = fadeOut()) {
+            BackHandler(enabled = logs) { logs = false }
+            AnimatedVisibility(logs, enter = fadeIn(), exit = fadeOut()) {
                 Box(
                     Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
-                        .clickable(remember { MutableInteractionSource() }, null) { picker = false },
+                        .clickable(remember { MutableInteractionSource() }, null) { logs = false },
                 )
             }
             AnimatedVisibility(
-                picker,
+                logs,
                 modifier = Modifier.align(Alignment.BottomCenter),
                 enter = slideInVertically(spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow)) { it },
                 exit = slideOutVertically { it },
             ) {
-                CountryPicker(state) { state.selectCountry(it); picker = false }
+                LogsSheet(platform) { logs = false }
             }
 
             // Per-core settings sheet (opened from the gear on Protocols cards and rows).
@@ -220,59 +240,3 @@ private fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
     }
 }
 
-@Composable
-private fun CountryPicker(state: AppState, onPick: (String) -> Unit) {
-    val fa = state.lang == Lang.FA
-    var q by remember { mutableStateOf("") }
-    val all = remember(fa) {
-        val pop = Countries.popular
-        pop + Countries.en.keys.filter { it !in pop && !it.contains('_') }.sortedBy { Countries.name(it, fa) }
-    }
-    val list = if (q.isBlank()) all else all.filter {
-        Countries.name(it, fa).contains(q, true) || Countries.name(it, false).contains(q, true) || it.equals(q, true)
-    }
-    Glass(
-        Modifier.fillMaxWidth().fillMaxHeight(0.72f).navigationBarsPadding(),
-        RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-    ) {
-        Column(Modifier.fillMaxSize().background(BX.Midnight2.copy(alpha = 0.92f)).padding(top = 10.dp)) {
-            Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 4.dp).clip(CircleShape).background(BX.Faint))
-            T(s("choose_country"), size = 17.sp, weight = FontWeight.Bold, modifier = Modifier.padding(start = 22.dp, top = 12.dp, bottom = 10.dp))
-            Row(
-                Modifier.padding(horizontal = 22.dp).fillMaxWidth().height(44.dp).clip(CircleShape)
-                    .background(BX.Glass).border(1.dp, BX.Stroke, CircleShape).padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Rounded.Search, null, tint = BX.Muted, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Box(Modifier.weight(1f)) {
-                    if (q.isEmpty()) T(s("search"), color = BX.Faint, size = 14.sp)
-                    BasicTextField(
-                        q, { q = it }, singleLine = true,
-                        textStyle = TextStyle(color = BX.Text, fontSize = 14.sp, fontFamily = Vazirmatn),
-                        cursorBrush = SolidColor(BX.Turquoise), modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-            LazyColumn(
-                contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                items(list, key = { it }) { code ->
-                    val sel = code == state.exitCountry
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                            .background(if (sel) BX.Turquoise.copy(alpha = 0.14f) else Color.Transparent)
-                            .clickable { onPick(code) }.padding(horizontal = 10.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RoundFlag(code, 28.dp)
-                        Spacer(Modifier.width(12.dp))
-                        T(Countries.name(code, fa), size = 14.sp, color = if (sel) BX.Turquoise else BX.Text, modifier = Modifier.weight(1f))
-                        T(code.uppercase(), color = BX.Faint, size = 11.sp)
-                    }
-                }
-            }
-        }
-    }
-}

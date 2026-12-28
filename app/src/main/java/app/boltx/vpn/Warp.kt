@@ -40,8 +40,32 @@ object Warp {
         return parse(text, B64.encode(priv))
     }
 
+    /**
+     * Binds a WARP+ license key to the registered device (PUT /reg/{id}/account), the same call the 1.1.1.1 app
+     * makes when a key is pasted. Throws with the API's message on failure.
+     */
+    fun applyLicense(id: String, token: String, license: String) {
+        val c = URL("$API/$id/account").openConnection() as HttpURLConnection
+        c.requestMethod = "PUT"
+        c.connectTimeout = 15000; c.readTimeout = 15000
+        c.doOutput = true
+        c.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        c.setRequestProperty("User-Agent", "okhttp/3.12.1")
+        c.setRequestProperty("CF-Client-Version", "a-6.11-2223")
+        c.setRequestProperty("Authorization", "Bearer $token")
+        c.outputStream.use { it.write(JSONObject().put("license", license).toString().toByteArray()) }
+        val code = c.responseCode
+        val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+        c.disconnect()
+        if (code !in 200..299) {
+            val msg = runCatching { JSONObject(text).getJSONArray("errors").getJSONObject(0).getString("message") }.getOrNull()
+            throw IllegalStateException("WARP+ key rejected: ${msg ?: "HTTP $code"}")
+        }
+    }
+
     fun parse(json: String, privateKeyB64: String): WarpProfile {
-        val cfg = JSONObject(json).getJSONObject("config")
+        val root = JSONObject(json)
+        val cfg = root.getJSONObject("config")
         val peer = cfg.getJSONArray("peers").getJSONObject(0)
         val addrs = cfg.getJSONObject("interface").getJSONObject("addresses")
         val reserved = B64.decode(cfg.optString("client_id")).take(3).map { it.toInt() and 0xFF }
@@ -51,17 +75,22 @@ object Warp {
             addressV4 = addrs.getString("v4"),
             addressV6 = addrs.optString("v6").ifBlank { null },
             reserved = if (reserved.size == 3) reserved else listOf(0, 0, 0),
+            id = root.optString("id"),
+            token = root.optString("token"),
         )
     }
 
     fun toJson(w: WarpProfile): String = JSONObject()
         .put("priv", w.privateKey).put("peer", w.peerPublicKey).put("v4", w.addressV4).put("v6", w.addressV6 ?: "")
-        .put("reserved", org.json.JSONArray(w.reserved)).toString()
+        .put("reserved", org.json.JSONArray(w.reserved)).put("id", w.id).put("token", w.token).toString()
 
     fun fromJson(s: String): WarpProfile? = runCatching {
         val o = JSONObject(s)
         val r = o.getJSONArray("reserved")
-        WarpProfile(o.getString("priv"), o.getString("peer"), o.getString("v4"), o.optString("v6").ifBlank { null }, List(r.length()) { r.getInt(it) })
+        WarpProfile(
+            o.getString("priv"), o.getString("peer"), o.getString("v4"), o.optString("v6").ifBlank { null }, List(r.length()) { r.getInt(it) },
+            id = o.optString("id"), token = o.optString("token"),
+        )
     }.getOrNull()
 
     private fun clamp(k: ByteArray) {

@@ -15,7 +15,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 75
     env:
       BUILD_NUMBER: ${{ github.run_number }}
       VERSION_NAME: 0.1.0
@@ -31,16 +31,32 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Cache native cores
-        uses: actions/cache@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache: false
+
+      - name: Restore native cores
+        id: natives
+        uses: actions/cache/restore@v4
         with:
           path: |
             app/libs
             app/src/main/jniLibs
-          key: natives-${{ hashFiles('scripts/fetch-natives.sh') }}
+          key: natives-v2-${{ hashFiles('scripts/fetch-natives.sh', 'native/**') }}
 
-      - name: Fetch native cores (Xray AAR, hev-socks5-tunnel JNI)
+      - name: Fetch / build native cores (Xray AAR, hev-socks5-tunnel, usque, Lantern)
         run: scripts/fetch-natives.sh
+
+      # Saved right away so a later Kotlin failure does not force the slow Go builds again.
+      - name: Save native cores
+        if: steps.natives.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            app/libs
+            app/src/main/jniLibs
+          key: natives-v2-${{ hashFiles('scripts/fetch-natives.sh', 'native/**') }}
 
       - name: Release signing from secrets
         env:
@@ -62,7 +78,7 @@ jobs:
           fi
 
       - name: Unit tests (link parser, Xray config, X25519)
-        run: gradle --no-daemon :app:testDebugUnitTest --tests 'app.boltx.XrayLinkParserTest' --tests 'app.boltx.XrayConfigTest'
+        run: gradle --no-daemon :app:testDebugUnitTest --tests 'app.boltx.XrayLinkParserTest' --tests 'app.boltx.XrayConfigTest' --tests 'app.boltx.ScannerTest'
 
       - name: Assemble release
         run: gradle --no-daemon :app:assembleRelease

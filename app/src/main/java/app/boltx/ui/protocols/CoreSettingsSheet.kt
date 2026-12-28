@@ -72,17 +72,16 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import app.boltx.data.AppState
 import app.boltx.data.Cores
-import app.boltx.data.Countries
 import app.boltx.data.CoreSettingsSchema
 import app.boltx.data.Field
 import app.boltx.data.FieldKind
+import app.boltx.data.Opt
 import app.boltx.ui.Lang
 import app.boltx.ui.LocalLang
 import app.boltx.ui.components.BxSwitch
 import app.boltx.ui.components.CoreLogo
 import app.boltx.ui.components.CoreLogos
 import app.boltx.ui.components.Glass
-import app.boltx.ui.components.RoundFlag
 import app.boltx.ui.components.pressable
 import app.boltx.ui.s
 import app.boltx.ui.theme.BX
@@ -112,11 +111,13 @@ fun CoreSettingsSheet(state: AppState, coreId: String, onClose: () -> Unit, init
     val core = Cores.byId(coreId)
     val accent = CoreLogos.spec(core.id).accent
     val all = remember(coreId) { CoreSettingsSchema.fields(coreId) }
-    var more by remember(coreId) { mutableStateOf(initiallyMore) }
+    val sections = remember(coreId) { CoreSettingsSchema.sections(coreId) }
     val value: (Field) -> String = { state.coreValue(coreId, it) }
     val visible = CoreSettingsSchema.visible(all, value)
-    val basic = visible.filter { !it.more }
-    val extra = visible.filter { it.more }
+    val basic = visible.filter { it.section == null }
+    val onAction: (Field) -> Unit = { f -> state.onCoreAction?.invoke(coreId, f.key) }
+    val optionsOf: (Field) -> List<Opt> = { f -> state.dynamicOptions["$coreId/${f.key}"] ?: f.options }
+    val infoOf: (Field) -> String? = { f -> state.coreInfo["$coreId/${f.key}"] }
 
     Glass(
         Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.86f).navigationBarsPadding(),
@@ -147,34 +148,44 @@ fun CoreSettingsSheet(state: AppState, coreId: String, onClose: () -> Unit, init
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (all.isEmpty()) {
+                    T(s("no_settings"), color = BX.Muted, size = 13.sp, modifier = Modifier.padding(8.dp), maxLines = 3)
+                }
                 if (basic.isNotEmpty()) {
                     Glass(Modifier.fillMaxWidth(), RoundedCornerShape(18.dp)) {
                         Column(Modifier.padding(vertical = 2.dp)) {
                             basic.forEachIndexed { i, f ->
                                 if (i > 0) Divider()
-                                FieldView(f, value(f), fa) { state.setCoreValue(coreId, f, it) }
+                                FieldView(f, value(f), fa, optionsOf(f), infoOf(f), { onAction(f) }) { state.setCoreValue(coreId, f, it) }
                             }
                         }
                     }
                 }
-                if (extra.isNotEmpty()) {
-                    Glass(Modifier.fillMaxWidth(), RoundedCornerShape(18.dp)) {
-                        Column {
-                            val rot by animateFloatAsState(if (more) 180f else 0f, label = "more")
-                            Row(
-                                Modifier.fillMaxWidth().clickable { more = !more }.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                T(s("more"), size = 14.sp, weight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                                T("${extra.size}", color = BX.Faint, size = 12.sp)
-                                Spacer(Modifier.width(6.dp))
-                                Icon(Icons.Rounded.ExpandMore, null, tint = BX.Muted, modifier = Modifier.rotate(rot))
-                            }
-                            AnimatedVisibility(more, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                                Column {
-                                    extra.forEach { f ->
-                                        Divider()
-                                        FieldView(f, value(f), fa) { state.setCoreValue(coreId, f, it) }
+                sections.forEach { sec ->
+                    val inSec = visible.filter { it.section == sec.key }
+                    if (inSec.isNotEmpty()) {
+                        var open by remember(coreId, sec.key) { mutableStateOf(initiallyMore) }
+                        Glass(Modifier.fillMaxWidth(), RoundedCornerShape(18.dp)) {
+                            Column {
+                                val rot by animateFloatAsState(if (open) 180f else 0f, label = "sec")
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        T(sec.label.get(fa), size = 14.sp, weight = FontWeight.Medium)
+                                        sec.hint?.let { T(it.get(fa), color = BX.Faint, size = 11.sp) }
+                                    }
+                                    T("${inSec.size}", color = BX.Faint, size = 12.sp)
+                                    Spacer(Modifier.width(6.dp))
+                                    Icon(Icons.Rounded.ExpandMore, null, tint = BX.Muted, modifier = Modifier.rotate(rot))
+                                }
+                                AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                                    Column {
+                                        inSec.forEach { f ->
+                                            Divider()
+                                            FieldView(f, value(f), fa, optionsOf(f), infoOf(f), { onAction(f) }) { state.setCoreValue(coreId, f, it) }
+                                        }
                                     }
                                 }
                             }
@@ -212,31 +223,49 @@ private fun Divider() {
 }
 
 @Composable
-private fun FieldView(f: Field, v: String, fa: Boolean, onChange: (String) -> Unit) {
+private fun FieldView(
+    f: Field, v: String, fa: Boolean, options: List<Opt>, info: String?, onAction: () -> Unit, onChange: (String) -> Unit,
+) {
+    if (f.kind == FieldKind.Action) {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onAction).padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            T(f.label.get(fa), color = BX.TurquoiseSoft, size = 14.sp, weight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            if (info != null) T(info, color = BX.Faint, size = 12.sp)
+        }
+        return
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
         if (f.kind == FieldKind.Toggle) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                T(f.label.get(fa), size = 14.sp, weight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                T(f.label.get(fa), size = 14.sp, weight = FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 2)
                 BxSwitch(v == "true") { onChange(it.toString()) }
             }
         } else {
-            T(f.label.get(fa), size = 14.sp, weight = FontWeight.Medium)
+            T(f.label.get(fa), size = 14.sp, weight = FontWeight.Medium, maxLines = 2)
             Spacer(Modifier.height(8.dp))
             when (f.kind) {
-                FieldKind.Choice -> Chips(f.options.map { it.value to it.label.get(fa) }, v, onChange)
-                FieldKind.Country -> CountryChips(v, fa, onChange)
+                FieldKind.Choice -> Chips(options.map { it.value to it.label.get(fa) }, v, onChange)
                 FieldKind.Text -> TextPill(v, f.placeholder, f.unit, numeric = false, onChange = onChange)
                 FieldKind.Number -> TextPill(v, f.placeholder, f.unit, numeric = true) { onChange(it.filter(Char::isDigit).take(5)) }
                 FieldKind.List -> EditableList(v.split('\n').filter { it.isNotBlank() }, f.placeholder) { onChange(it.joinToString("\n")) }
-                FieldKind.Order -> OrderList(v.split('\n').filter { it.isNotBlank() }, fa) { onChange(it.joinToString("\n")) }
-                FieldKind.Toggle -> Unit
+                FieldKind.Order -> OrderList(orderOf(v), fa) { onChange(it.joinToString("\n")) }
+                FieldKind.Toggle, FieldKind.Action -> Unit
             }
         }
         f.hint?.let {
             Spacer(Modifier.height(5.dp))
-            T(it.get(fa), color = BX.Muted, size = 11.sp, maxLines = 2)
+            T(it.get(fa), color = BX.Muted, size = 11.sp, maxLines = 3)
         }
     }
+}
+
+/** Auto's order shows only cores with a real engine (missing ones appended). */
+private fun orderOf(v: String): List<String> {
+    val real = Cores.all.filter { it.attached && it.id != "auto" }.map { it.id }
+    val saved = v.split('\n').filter { it.isNotBlank() && it in real }
+    return saved + real.filter { it !in saved }
 }
 
 @Composable
@@ -259,24 +288,6 @@ private fun Chips(options: List<Pair<String, String>>, v: String, onChange: (Str
             val sel = value == v
             Chip(sel, { onChange(value) }) {
                 T(label, color = if (sel) BX.TurquoiseSoft else BX.Text, size = 12.sp, weight = if (sel) FontWeight.Bold else FontWeight.Normal)
-            }
-        }
-    }
-}
-
-@Composable
-private fun CountryChips(v: String, fa: Boolean, onChange: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        CoreSettingsSchema.countries.forEach { code ->
-            val sel = code == v
-            Chip(sel, { onChange(code) }) {
-                if (code == "auto") {
-                    T(s("auto"), color = if (sel) BX.TurquoiseSoft else BX.Text, size = 12.sp, weight = if (sel) FontWeight.Bold else FontWeight.Normal)
-                } else {
-                    RoundFlag(code, 16.dp)
-                    Spacer(Modifier.width(6.dp))
-                    T(if (fa) Countries.name(code, true) else code.uppercase(), color = if (sel) BX.TurquoiseSoft else BX.Text, size = 12.sp)
-                }
             }
         }
     }

@@ -5,18 +5,79 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLDecoder
 
-/** Settings that shape a generated Xray config (values come from the per-core settings sheet). */
+/**
+ * Everything from the Xray settings sheet that shapes a generated config. Xray is also the router in front of
+ * every other core (WARP/MASQUE, Lantern), so the DNS / routing / inbound parts apply to all of them.
+ */
 data class XrayTuning(
     val fingerprint: String = "chrome",
+    val fpForce: Boolean = false,
+    val sniOverride: String = "",
+    val alpn: String = "link",
+    val allowInsecure: Boolean = false,
     val fragment: Boolean = true,
+    val fragPackets: String = "tlshello",
     val fragLength: String = "10-20",
     val fragInterval: String = "10-20",
     val mux: Boolean = false,
-    val allowInsecure: Boolean = false,
+    val muxConcurrency: Int = 8,
+    val xudpConcurrency: Int = 16,
+    val dnsRemote: String = "https://1.1.1.1/dns-query",
+    val dnsDirect: String = "localhost",
+    val blockAds: Boolean = false,
+    val domainStrategy: String = "AsIs",
+    val directList: List<String> = emptyList(),
+    val blockList: List<String> = emptyList(),
+    val sniffing: Boolean = true,
+    val routeOnly: Boolean = true,
+    val ipv6: Boolean = false,
+    val socksPort: Int = XrayConfig.SOCKS_PORT,
+    val httpPort: Int = 0,
+    val allowLan: Boolean = false,
+    val logLevel: String = "warning",
+    val logFile: String? = null,
     val bypassIran: Boolean = true,
-)
+) {
+    companion object {
+        /** From the sheet's string values (defaults filled in by CoreSettingsSchema.values). */
+        fun from(v: (String) -> String, bypassIran: Boolean, logFile: String?): XrayTuning {
+            fun b(k: String) = v(k) == "true"
+            fun i(k: String, d: Int, range: IntRange) = (v(k).toIntOrNull() ?: d).coerceIn(range)
+            fun list(k: String) = v(k).lines().map { it.trim() }.filter { it.isNotEmpty() }
+            return XrayTuning(
+                fingerprint = v("fp").ifBlank { "chrome" },
+                fpForce = b("fpForce"),
+                sniOverride = v("sni").lines().firstOrNull()?.trim().orEmpty(),
+                alpn = v("alpn").ifBlank { "link" },
+                allowInsecure = b("insecure"),
+                fragment = b("fragment"),
+                fragPackets = v("fragPackets").ifBlank { "tlshello" },
+                fragLength = v("fragLen").ifBlank { "10-20" },
+                fragInterval = v("fragInt").ifBlank { "10-20" },
+                mux = b("mux"),
+                muxConcurrency = i("muxConc", 8, 1..1024),
+                xudpConcurrency = i("xudpConc", 16, 1..1024),
+                dnsRemote = v("dnsRemote").trim().ifBlank { "https://1.1.1.1/dns-query" },
+                dnsDirect = v("dnsDirect").trim().ifBlank { "localhost" },
+                blockAds = b("blockAds"),
+                domainStrategy = v("domainStrategy").ifBlank { "AsIs" },
+                directList = list("directList"),
+                blockList = list("blockList"),
+                sniffing = v("sniffing") != "false",
+                routeOnly = v("routeOnly") != "false",
+                ipv6 = b("ipv6"),
+                socksPort = i("socksPort", XrayConfig.SOCKS_PORT, 1025..65535),
+                httpPort = i("httpPort", 0, 0..65535),
+                allowLan = b("allowLan"),
+                logLevel = v("logLevel").ifBlank { "warning" },
+                logFile = logFile,
+                bypassIran = bypassIran,
+            )
+        }
+    }
+}
 
-/** A registered WARP device (free account) plus the user's WARP tuning. */
+/** A registered WARP device (free account or WARP+ via license) plus the user's WireGuard tuning. */
 data class WarpProfile(
     val privateKey: String,
     val peerPublicKey: String,
@@ -27,77 +88,143 @@ data class WarpProfile(
     val mtu: Int = 1280,
     val noise: Boolean = true,
     val ipv6: Boolean = false,
+    val keepAlive: Int = 25,
+    val id: String = "",
+    val token: String = "",
 )
 
+/** How a proxy's own connection is dialed when it is chained. */
+sealed interface Dialer {
+    /** Through a WARP WireGuard outbound built into the same config. */
+    data class Wg(val w: WarpProfile) : Dialer
+    /** Through a local SOCKS5 port (e.g. the MASQUE engine). */
+    data class Socks(val port: Int) : Dialer
+}
+
 /**
- * Builds Xray JSON configs: one local SOCKS inbound (what hev-socks5-tunnel feeds) and a proxy outbound
- * made from a share link, or a WireGuard outbound for WARP. Pure JSON so it can be unit tested on the JVM.
+ * Builds Xray JSON configs: a local SOCKS inbound (what hev-socks5-tunnel feeds), the DNS module, routing, and a
+ * proxy outbound made from a share link, a WireGuard outbound for WARP, or a SOCKS upstream for cores that run
+ * as a separate process (MASQUE, Lantern). Pure JSON so it can be unit tested on the JVM.
  */
 object XrayConfig {
     const val SOCKS_PORT = 10808
     const val TEST_URL = "https://www.gstatic.com/generate_204"
 
-    fun forLink(raw: String, t: XrayTuning, warpFallback: WarpProfile? = null): String {
+    fun forLink(raw: String, t: XrayTuning, via: Dialer? = null): String {
         val proxy = outboundFromLink(raw, t) ?: throw IllegalArgumentException("unsupported link")
         val extra = mutableListOf<JSONObject>()
-        val sockopt = proxy.optJSONObject("streamSettings")?.let { ss ->
-            ss.optJSONObject("sockopt") ?: JSONObject().also { ss.put("sockopt", it) }
+        val ss = proxy.optJSONObject("streamSettings")
+        val sockopt = ss?.let { it.optJSONObject("sockopt") ?: JSONObject().also { o -> it.put("sockopt", o) } }
+        when {
+            via is Dialer.Wg -> { sockopt?.put("dialerProxy", "warp"); extra += warpOutbounds(via.w, tag = "warp") }
+            via is Dialer.Socks -> { sockopt?.put("dialerProxy", "upstream"); extra += socksOutbound("upstream", via.port) }
+            t.fragment && ss?.optString("security") == "tls" -> {
+                sockopt?.put("dialerProxy", "fragment")
+                extra += JSONObject()
+                    .put("tag", "fragment")
+                    .put("protocol", "freedom")
+                    .put("settings", JSONObject().put("fragment", JSONObject()
+                        .put("packets", t.fragPackets).put("length", t.fragLength).put("interval", t.fragInterval)))
+                    .put("streamSettings", JSONObject().put("sockopt", JSONObject().put("tcpNoDelay", true)))
+            }
         }
-        if (warpFallback != null) {
-            // Chain: the proxy's own connection is dialed through WARP.
-            sockopt?.put("dialerProxy", "warp")
-            extra += warpOutbounds(warpFallback, tag = "warp")
-        } else if (t.fragment && proxy.optJSONObject("streamSettings")?.optString("security") == "tls") {
-            sockopt?.put("dialerProxy", "fragment")
-            extra += JSONObject()
-                .put("tag", "fragment")
-                .put("protocol", "freedom")
-                .put("settings", JSONObject().put("fragment", JSONObject()
-                    .put("packets", "tlshello").put("length", t.fragLength).put("interval", t.fragInterval)))
-                .put("streamSettings", JSONObject().put("sockopt", JSONObject().put("tcpNoDelay", true)))
-        }
-        return full(proxy, extra, t.bypassIran)
+        return full(proxy, extra, t)
     }
 
-    fun forWarp(w: WarpProfile, bypassIran: Boolean): String {
-        val outs = warpOutbounds(w, tag = "proxy")
-        return full(outs.first(), outs.drop(1), bypassIran)
+    /** WARP over WireGuard; with [chainLink] the WireGuard UDP itself goes through that Xray config. */
+    fun forWarp(w: WarpProfile, t: XrayTuning, chainLink: String? = null): String {
+        val outs = warpOutbounds(w, tag = "proxy", dialVia = if (chainLink != null) "chain" else null).toMutableList()
+        if (chainLink != null) {
+            val hop = outboundFromLink(chainLink, t) ?: throw IllegalArgumentException("unsupported link")
+            hop.put("tag", "chain")
+            outs += hop
+        }
+        return full(outs.first(), outs.drop(1), t)
     }
+
+    /** Xray in front of a core that exposes a local SOCKS5 port: routing, DNS and Iran bypass stay in Xray. */
+    fun forSocksUpstream(port: Int, t: XrayTuning): String = full(socksOutbound("proxy", port), emptyList(), t)
 
     /** Config for Libv2ray.measureOutboundDelay: just the proxy outbound(s), no inbounds. */
     fun forPing(raw: String, t: XrayTuning): String? {
         outboundFromLink(raw, t) ?: return null
-        val cfg = JSONObject(forLink(raw, t))
+        val cfg = JSONObject(forLink(raw, t.copy(bypassIran = false, blockAds = false)))
         cfg.remove("inbounds")
         cfg.remove("routing")
+        cfg.remove("dns")
         return cfg.toString()
     }
 
-    private fun full(proxy: JSONObject, extra: List<JSONObject>, bypassIran: Boolean): String {
+    private fun socksOutbound(tag: String, port: Int) = JSONObject()
+        .put("tag", tag).put("protocol", "socks")
+        .put("settings", JSONObject().put("servers", JSONArray().put(JSONObject().put("address", "127.0.0.1").put("port", port))))
+
+    private fun isIpRule(s: String) = s.startsWith("geoip:") || Regex("^[0-9a-fA-F:.]+(/\\d+)?$").matches(s) && (s.contains('.') || s.contains(':'))
+
+    private fun full(proxy: JSONObject, extra: List<JSONObject>, t: XrayTuning): String {
         val outbounds = JSONArray().put(proxy)
         extra.forEach { outbounds.put(it) }
-        outbounds.put(JSONObject().put("tag", "direct").put("protocol", "freedom"))
+        outbounds.put(JSONObject().put("tag", "direct").put("protocol", "freedom")
+            .put("settings", JSONObject().put("domainStrategy", if (t.ipv6) "UseIP" else "UseIPv4")))
         outbounds.put(JSONObject().put("tag", "block").put("protocol", "blackhole"))
+        outbounds.put(JSONObject().put("tag", "dns-out").put("protocol", "dns"))
+
+        val inboundTags = JSONArray().put("socks")
+        val listen = if (t.allowLan) "0.0.0.0" else "127.0.0.1"
+        val sniff = JSONObject().put("enabled", t.sniffing).put("routeOnly", t.routeOnly)
+            .put("destOverride", JSONArray().put("http").put("tls").put("quic"))
+        val inbounds = JSONArray().put(JSONObject()
+            .put("tag", "socks").put("listen", listen).put("port", t.socksPort).put("protocol", "socks")
+            .put("settings", JSONObject().put("auth", "noauth").put("udp", true))
+            .put("sniffing", sniff))
+        if (t.httpPort in 1..65535 && t.httpPort != t.socksPort) {
+            inboundTags.put("http")
+            inbounds.put(JSONObject().put("tag", "http").put("listen", listen).put("port", t.httpPort).put("protocol", "http")
+                .put("sniffing", JSONObject(sniff.toString())))
+        }
+
+        // DNS module: remote resolver through the tunnel; Iranian names through the direct resolver.
+        val servers = JSONArray().put(t.dnsRemote)
+        if (t.bypassIran) {
+            servers.put(JSONObject().put("address", t.dnsDirect)
+                .put("domains", JSONArray().put("geosite:category-ir").put("domain:ir")).put("skipFallback", true))
+        }
+        val dns = JSONObject().put("tag", "dns-in").put("servers", servers)
+            .put("queryStrategy", if (t.ipv6) "UseIP" else "UseIPv4")
+
         val rules = JSONArray()
+        // DNS packets from the tunnel (hev sends them to the TUN's 1.1.1.1) are answered by Xray's DNS module.
+        rules.put(JSONObject().put("type", "field").put("inboundTag", inboundTags).put("port", "53").put("network", "udp").put("outboundTag", "dns-out"))
+        // The DNS module's own queries (DoH to the remote resolver) go through the tunnel.
+        rules.put(JSONObject().put("type", "field").put("inboundTag", JSONArray().put("dns-in")).put("outboundTag", "proxy"))
         rules.put(JSONObject().put("type", "field").put("ip", JSONArray().put("geoip:private")).put("outboundTag", "direct"))
-        if (bypassIran) {
+        fun addList(list: List<String>, to: String) {
+            val ips = list.filter(::isIpRule); val domains = list - ips.toSet()
+            if (domains.isNotEmpty()) rules.put(JSONObject().put("type", "field").put("domain", JSONArray(domains)).put("outboundTag", to))
+            if (ips.isNotEmpty()) rules.put(JSONObject().put("type", "field").put("ip", JSONArray(ips)).put("outboundTag", to))
+        }
+        addList(t.blockList, "block")
+        if (t.blockAds) rules.put(JSONObject().put("type", "field").put("domain", JSONArray().put("geosite:category-ads-all")).put("outboundTag", "block"))
+        addList(t.directList, "direct")
+        if (t.bypassIran) {
             rules.put(JSONObject().put("type", "field").put("domain", JSONArray().put("geosite:category-ir").put("domain:ir")).put("outboundTag", "direct"))
             rules.put(JSONObject().put("type", "field").put("ip", JSONArray().put("geoip:ir")).put("outboundTag", "direct"))
         }
+        if (!t.ipv6) rules.put(JSONObject().put("type", "field").put("ip", JSONArray().put("::/0")).put("outboundTag", "block"))
+
+        val log = JSONObject().put("loglevel", t.logLevel)
+        t.logFile?.let { if (t.logLevel != "none") log.put("error", it) }
         return JSONObject()
-            .put("log", JSONObject().put("loglevel", "warning"))
-            .put("inbounds", JSONArray().put(JSONObject()
-                .put("tag", "socks").put("listen", "127.0.0.1").put("port", SOCKS_PORT).put("protocol", "socks")
-                .put("settings", JSONObject().put("auth", "noauth").put("udp", true))
-                .put("sniffing", JSONObject().put("enabled", true).put("routeOnly", true)
-                    .put("destOverride", JSONArray().put("http").put("tls")))))
+            .put("log", log)
+            .put("dns", dns)
+            .put("inbounds", inbounds)
             .put("outbounds", outbounds)
-            .put("routing", JSONObject().put("domainStrategy", "AsIs").put("rules", rules))
+            .put("routing", JSONObject().put("domainStrategy", t.domainStrategy).put("rules", rules))
             .toString()
     }
 
     /** WireGuard outbound for WARP; with noise, its UDP is sent through a freedom outbound that adds junk packets. */
-    fun warpOutbounds(w: WarpProfile, tag: String): List<JSONObject> {
+    fun warpOutbounds(w: WarpProfile, tag: String, dialVia: String? = null): List<JSONObject> {
         val addr = JSONArray().put("${w.addressV4}/32")
         if (w.ipv6 && !w.addressV6.isNullOrBlank()) addr.put("${w.addressV6}/128")
         val wg = JSONObject()
@@ -109,12 +236,16 @@ object XrayConfig {
                 .put("peers", JSONArray().put(JSONObject()
                     .put("publicKey", w.peerPublicKey)
                     .put("endpoint", w.endpoint)
-                    .put("keepAlive", 25)
+                    .put("keepAlive", w.keepAlive)
                     .put("allowedIPs", JSONArray().put("0.0.0.0/0").put("::/0"))))
                 .put("reserved", JSONArray(w.reserved))
                 .put("mtu", w.mtu)
                 .put("noKernelTun", true)
                 .put("domainStrategy", if (w.ipv6) "ForceIP" else "ForceIPv4"))
+        if (dialVia != null) {
+            wg.put("streamSettings", JSONObject().put("sockopt", JSONObject().put("dialerProxy", dialVia)))
+            return listOf(wg)
+        }
         if (!w.noise) return listOf(wg)
         val noiseTag = "$tag-noise"
         wg.put("streamSettings", JSONObject().put("sockopt", JSONObject().put("dialerProxy", noiseTag)))
@@ -217,14 +348,16 @@ object XrayConfig {
         val (host, port) = hostPort(hp.trimEnd('/'))
         val settings = JSONObject().put("servers", JSONArray().put(JSONObject()
             .put("address", host).put("port", port).put("method", method).put("password", password)))
-        return JSONObject().put("tag", "proxy").put("protocol", "shadowsocks").put("settings", settings)
+        val out = JSONObject().put("tag", "proxy").put("protocol", "shadowsocks").put("settings", settings)
             .put("streamSettings", JSONObject().put("network", "tcp"))
+        maybeMux(out, out.getJSONObject("streamSettings"), null, t)
+        return out
     }
 
     private fun maybeMux(out: JSONObject, ss: JSONObject, flow: String?, t: XrayTuning) {
         val net = ss.optString("network")
         if (t.mux && flow.isNullOrBlank() && ss.optString("security") != "reality" && net != "xhttp") {
-            out.put("mux", JSONObject().put("enabled", true).put("concurrency", 8))
+            out.put("mux", JSONObject().put("enabled", true).put("concurrency", t.muxConcurrency).put("xudpConcurrency", t.xudpConcurrency))
         }
     }
 
@@ -254,14 +387,15 @@ object XrayConfig {
             "xhttp" -> ss.put("xhttpSettings", JSONObject().put("path", p).put("mode", mode?.ifBlank { null } ?: "auto").apply { if (h != null) put("host", h) })
             "kcp" -> ss.put("kcpSettings", JSONObject().put("header", JSONObject().put("type", headerType?.ifBlank { null } ?: "none")))
         }
-        val serverName = sni?.takeIf { it.isNotBlank() } ?: h ?: fallbackSni
-        val fingerprint = fp?.takeIf { it.isNotBlank() } ?: t.fingerprint
+        val serverName = t.sniOverride.ifBlank { null } ?: sni?.takeIf { it.isNotBlank() } ?: h ?: fallbackSni
+        val fingerprint = if (t.fpForce) t.fingerprint else fp?.takeIf { it.isNotBlank() } ?: t.fingerprint
+        val alpnList = if (t.alpn != "link") t.alpn else alpn
         when (security.lowercase()) {
             "tls" -> {
                 ss.put("security", "tls")
                 val tls = JSONObject().put("serverName", serverName).put("fingerprint", fingerprint)
                     .put("allowInsecure", insecure || t.allowInsecure)
-                alpn?.takeIf { it.isNotBlank() }?.let { a -> tls.put("alpn", JSONArray(a.split(',').map { it.trim() })) }
+                alpnList?.takeIf { it.isNotBlank() }?.let { a -> tls.put("alpn", JSONArray(a.split(',').map { it.trim() })) }
                 ss.put("tlsSettings", tls)
             }
             "reality" -> {

@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.boltx.ui.Lang
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** A VPN core shown in the Protocols tab. [attached] = a real engine ships in this build; others show «به‌زودی». */
 data class Core(
@@ -14,36 +16,35 @@ data class Core(
     val nameFa: String,
     val nameEn: String,
     val mark: String,       // monogram, used only when the project publishes no logo
-    val mockPing: Int?,     // legacy demo latency (screenshot tests only)
 ) {
     val attached: Boolean get() = id in app.boltx.vpn.Plan.attached
 }
 
 object Cores {
     val all = listOf(
-        Core("auto", "هوشمند", "Auto", "A", 92),
-        Core("xray", "ایکسری", "Xray", "X", 78),
-        Core("psiphon", "سایفون", "Psiphon", "P", 135),
-        Core("khorshid", "شیر و خورشید", "Shir-o-Khorshid", "☀", 110),
-        Core("warp", "وارپ", "WARP", "W", 64),
-        Core("lantern", "لنترن", "Lantern", "L", 180),
-        Core("aether", "اتر", "Aether", "Æ", 88),
-        Core("masque", "مسک", "MASQUE", "M", 96),
-        Core("tor", "تور", "Tor", "T", 420),
-        Core("amneziawg", "امنزیا", "AmneziaWG", "Am", 71),
-        Core("wireguard", "وایرگارد", "WireGuard", "WG", 69),
-        Core("proton", "پروتون", "Proton", "Pr", 150),
-        Core("windscribe", "ویندسکرایب", "Windscribe", "Ws", 160),
-        Core("mozilla", "فاکس", "FoxVPN", "F", null),
-        Core("geph", "جف", "Geph", "G", 240),
-        Core("openrung", "اوپن‌رانگ", "OpenRung", "OR", 130),
-        Core("urnetwork", "یو‌آر‌نتورک", "URnetwork", "UR", 210),
-        Core("belnet", "بل‌نت", "BelNet", "B", null),
-        Core("telegram", "پراکسی تلگرام", "Telegram proxy", "TG", 120),
-        Core("opera", "پراکسی اپرا", "Opera proxy", "Op", 140),
-        Core("vpngate", "وی‌پی‌ان گیت", "VPN Gate", "VG", 260),
-        Core("singbox", "سینگ‌باکس", "sing-box", "sb", 84),
-        Core("dnstt", "تونل DNS", "DNSTT", "DNS", 310),
+        Core("auto", "هوشمند", "Auto", "A"),
+        Core("xray", "ایکسری", "Xray", "X"),
+        Core("warp", "وارپ", "WARP", "W"),
+        Core("lantern", "لنترن", "Lantern", "L"),
+        Core("psiphon", "سایفون", "Psiphon", "P"),
+        Core("khorshid", "شیر و خورشید", "Shir-o-Khorshid", "☀"),
+        Core("aether", "اتر", "Aether", "Æ"),
+        Core("masque", "مسک", "MASQUE", "M"),
+        Core("tor", "تور", "Tor", "T"),
+        Core("amneziawg", "امنزیا", "AmneziaWG", "Am"),
+        Core("wireguard", "وایرگارد", "WireGuard", "WG"),
+        Core("proton", "پروتون", "Proton", "Pr"),
+        Core("windscribe", "ویندسکرایب", "Windscribe", "Ws"),
+        Core("mozilla", "فاکس", "FoxVPN", "F"),
+        Core("geph", "جف", "Geph", "G"),
+        Core("openrung", "اوپن‌رانگ", "OpenRung", "OR"),
+        Core("urnetwork", "یو‌آر‌نتورک", "URnetwork", "UR"),
+        Core("belnet", "بل‌نت", "BelNet", "B"),
+        Core("telegram", "پراکسی تلگرام", "Telegram proxy", "TG"),
+        Core("opera", "پراکسی اپرا", "Opera proxy", "Op"),
+        Core("vpngate", "وی‌پی‌ان گیت", "VPN Gate", "VG"),
+        Core("singbox", "سینگ‌باکس", "sing-box", "sb"),
+        Core("dnstt", "تونل DNS", "DNSTT", "DNS"),
     )
 
     fun byId(id: String) = all.firstOrNull { it.id == id } ?: all.first()
@@ -57,6 +58,19 @@ interface Engine {
     fun disconnect()
 }
 
+/** An Xray subscription: its name is the group tab in the Xray list. */
+data class Subscription(val name: String, val url: String, val updatedAt: Long = 0)
+
+/** Network work the Xray tab needs (real implementations in MainActivity; null in screenshot tests). */
+interface XrayTools {
+    /** Real delay through Xray (ms, or -1) for each server, reported as it finishes. */
+    fun delayTest(servers: List<XrayServer>, onResult: (String, Int) -> Unit, onDone: () -> Unit)
+    /** Plain TCP connect time to host:port. */
+    fun tcping(servers: List<XrayServer>, onResult: (String, Int) -> Unit, onDone: () -> Unit)
+    /** Downloads a subscription body (directly, or through the tunnel when connected). */
+    fun fetch(url: String, onDone: (Result<String>) -> Unit)
+}
+
 /** UI state for the shell. Settings persist in SharedPreferences when available (null in screenshot tests). */
 class AppState(
     private val prefs: SharedPreferences? = null,
@@ -67,6 +81,15 @@ class AppState(
 
     /** Edited per-core values (only what differs from the schema defaults is kept). */
     val coreSettings = mutableStateMapOf<String, Map<String, String>>()
+
+    /** Read-only info shown next to action rows, e.g. "warp/forgetRoutes" -> "3". */
+    val coreInfo = mutableStateMapOf<String, String>()
+
+    /** Options that come from an engine at runtime (Lantern's server list), by "core/key". */
+    val dynamicOptions = mutableStateMapOf<String, List<Opt>>()
+
+    /** Handles Action rows of the settings sheets (MainActivity). */
+    var onCoreAction: ((core: String, key: String) -> Unit)? = null
 
     init {
         coreStore?.load { loaded -> loaded.forEach { (k, v) -> if (k !in coreSettings) coreSettings[k] = v } }
@@ -93,15 +116,7 @@ class AppState(
     var conn by mutableStateOf(ConnState.Idle)
     var coreId by mutableStateOf(prefs?.getString("core", "auto") ?: "auto")
         private set
-    var exitCountry by mutableStateOf(prefs?.getString("exit", "de") ?: "de")
-        private set
     var flagBackground by mutableStateOf(prefs?.getBoolean("flagBg", true) ?: true)
-        private set
-    var instaMode by mutableStateOf(prefs?.getBoolean("insta", false) ?: false)
-        private set
-    var stickyIp by mutableStateOf(prefs?.getBoolean("sticky", false) ?: false)
-        private set
-    var killSwitch by mutableStateOf(prefs?.getBoolean("kill", false) ?: false)
         private set
     var bypassIran by mutableStateOf(prefs?.getBoolean("bypassIr", true) ?: true)
         private set
@@ -109,27 +124,34 @@ class AppState(
         private set
 
     val xrayServers = mutableStateListOf<XrayServer>()
+    val subscriptions = mutableStateListOf<Subscription>()
     var selectedServerId by mutableStateOf<String?>(null)
 
     // Live stats (from BoltVpnService when connected; demo values in screenshot tests).
     var livePing by mutableStateOf(0)
     val speedHistory = mutableStateListOf<Float>()
     var exitIp by mutableStateOf<String?>(null)
-    /** Exit country reported by the real IP check (overrides the picked flag while connected). */
+    /** Exit country reported by the real IP check while connected. */
     var liveCountry by mutableStateOf<String?>(null)
     var connectedVia by mutableStateOf<String?>(null)
     /** Core actually carrying traffic (e.g. "warp" when Auto picked WARP) and the core the user launched. */
     var connectedCore by mutableStateOf<String?>(null)
     var launchedCore by mutableStateOf<String?>(null)
+    /** What the engine is doing while connecting, and how the winning route was reached. */
+    var connectDetail by mutableStateOf<String?>(null)
+    var connectedRoute by mutableStateOf<String?>(null)
+    var connectMs by mutableStateOf<Long?>(null)
     /** Last connect problem or notice to show under the orb (Persian/English already resolved by the caller). */
     var notice by mutableStateOf<String?>(null)
     var engine: Engine? = null
-    /** Real per-server latency tester for the Xray tab (null in tests -> demo ping). */
-    var pinger: ((servers: List<XrayServer>, onResult: (String, Int) -> Unit, onDone: () -> Unit) -> Unit)? = null
-    var pinging by mutableStateOf(false)
+    var tools: XrayTools? = null
+    var testing by mutableStateOf(false)
+    var updatingSubs by mutableStateOf(false)
 
-    /** Flag shown on Home: the real exit country while connected, otherwise the user's pick. */
-    val shownCountry: String get() = if (conn == ConnState.Connected) liveCountry ?: exitCountry else exitCountry
+    /** Flag shown on Home: only the real exit country while connected (no flag otherwise). */
+    val shownCountry: String? get() = if (conn == ConnState.Connected) liveCountry else null
+
+    val selectedServer: XrayServer? get() = xrayServers.firstOrNull { it.id == selectedServerId }
 
     fun toggleConnection() {
         val e = engine
@@ -146,24 +168,34 @@ class AppState(
 
     fun setLanguage(l: Lang) { lang = l; put { putString("lang", if (l == Lang.EN) "en" else "fa") } }
     fun selectCore(id: String) { coreId = id; put { putString("core", id) } }
-    fun selectCountry(code: String) { exitCountry = code; put { putString("exit", code) } }
     fun setFlagBg(v: Boolean) { flagBackground = v; put { putBoolean("flagBg", v) } }
-    fun setInsta(v: Boolean) { instaMode = v; put { putBoolean("insta", v) } }
-    fun setSticky(v: Boolean) { stickyIp = v; put { putBoolean("sticky", v) } }
-    fun setKill(v: Boolean) { killSwitch = v; put { putBoolean("kill", v) } }
     fun setBypass(v: Boolean) { bypassIran = v; put { putBoolean("bypassIr", v) } }
     fun setSmart(v: Boolean) { smartAuto = v; put { putBoolean("smartAuto", v) } }
 
+    // ------------------------------------------------------------------ Xray configs
+
+    private fun idFor(raw: String, sub: String?) = "s" + ((sub ?: "") + "\u0000" + raw.trim()).hashCode().toUInt().toString(16)
+
+    private fun withId(s: XrayServer) = s.copy(id = idFor(s.raw, s.subscription))
+
     init {
-        // Imported Xray configs persist as raw links (+ subscription name).
+        prefs?.getString("xray_subs", null)?.let { saved ->
+            runCatching {
+                val arr = JSONArray(saved)
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    subscriptions += Subscription(o.getString("name"), o.getString("url"), o.optLong("at"))
+                }
+            }
+        }
         prefs?.getString("xray_servers", null)?.let { saved ->
             runCatching {
-                val arr = org.json.JSONArray(saved)
+                val arr = JSONArray(saved)
                 val list = (0 until arr.length()).mapNotNull { i ->
                     val o = arr.getJSONObject(i)
-                    XrayLinkParser.parseLine(o.getString("raw"), o.optString("sub").ifBlank { null })
+                    XrayLinkParser.parseLine(o.getString("raw"), o.optString("sub").ifBlank { null })?.let(::withId)
                 }
-                xrayServers.addAll(list.distinctBy { it.raw })
+                xrayServers.addAll(list.distinctBy { it.id })
             }
         }
         selectedServerId = prefs?.getString("xray_selected", null)?.takeIf { id -> xrayServers.any { it.id == id } }
@@ -171,16 +203,22 @@ class AppState(
     }
 
     private fun saveServers() {
-        val arr = org.json.JSONArray()
-        xrayServers.forEach { arr.put(org.json.JSONObject().put("raw", it.raw).put("sub", it.subscription ?: "")) }
+        val arr = JSONArray()
+        xrayServers.forEach { arr.put(JSONObject().put("raw", it.raw).put("sub", it.subscription ?: "")) }
         put { putString("xray_servers", arr.toString()) }
+    }
+
+    private fun saveSubs() {
+        val arr = JSONArray()
+        subscriptions.forEach { arr.put(JSONObject().put("name", it.name).put("url", it.url).put("at", it.updatedAt)) }
+        put { putString("xray_subs", arr.toString()) }
     }
 
     fun selectServer(id: String) { selectedServerId = id; put { putString("xray_selected", id) } }
 
     fun addServers(list: List<XrayServer>): Int {
-        val existing = xrayServers.map { it.raw }.toSet()
-        val fresh = list.filter { it.raw !in existing }.distinctBy { it.raw }
+        val existing = xrayServers.map { it.id }.toSet()
+        val fresh = list.map(::withId).filter { it.id !in existing }.distinctBy { it.id }
         xrayServers.addAll(fresh)
         if (selectedServerId == null) fresh.firstOrNull()?.let { selectServer(it.id) }
         if (fresh.isNotEmpty()) saveServers()
@@ -193,15 +231,127 @@ class AppState(
         saveServers()
     }
 
-    /** Real ping through Xray when the engine is present, otherwise the demo values. */
-    fun pingAll() {
-        val p = pinger ?: return mockPingAll()
-        if (pinging || xrayServers.isEmpty()) return
-        pinging = true
-        p(xrayServers.toList(), { id, ms ->
-            val i = xrayServers.indexOfFirst { it.id == id }
-            if (i >= 0) xrayServers[i] = xrayServers[i].copy(pingMs = ms)
-        }, { pinging = false })
+    /** Replaces a config's link (and remark); false if the new link does not parse. */
+    fun editServer(id: String, raw: String, remark: String): Boolean {
+        val i = xrayServers.indexOfFirst { it.id == id }
+        if (i < 0) return false
+        val old = xrayServers[i]
+        val withRemark = XrayLinkParser.withRemark(raw.trim(), remark.trim())
+        val parsed = XrayLinkParser.parseLine(withRemark, old.subscription)?.let(::withId) ?: return false
+        if (xrayServers.any { it.id == parsed.id && it.id != id }) return false
+        xrayServers[i] = parsed
+        if (selectedServerId == id) selectServer(parsed.id)
+        saveServers()
+        return true
+    }
+
+    /** Removes configs whose link (ignoring the remark) appears earlier in the same group; returns how many. */
+    fun removeDuplicates(group: String?): Int {
+        val seen = HashSet<String>()
+        val drop = xrayServers.filter { inGroup(it, group) && !seen.add(XrayLinkParser.identity(it.raw)) }.map { it.id }.toSet()
+        if (drop.isEmpty()) return 0
+        xrayServers.removeAll { it.id in drop }
+        if (selectedServerId in drop) selectedServerId = xrayServers.firstOrNull()?.id
+        saveServers()
+        return drop.size
+    }
+
+    /** Removes configs that timed out in the last test; returns how many. */
+    fun removeInvalid(group: String?): Int {
+        val drop = xrayServers.filter { inGroup(it, group) && (it.pingMs ?: it.tcpMs ?: 0) < 0 }.map { it.id }.toSet()
+        if (drop.isEmpty()) return 0
+        xrayServers.removeAll { it.id in drop }
+        if (selectedServerId in drop) selectedServerId = xrayServers.firstOrNull()?.id
+        saveServers()
+        return drop.size
+    }
+
+    /** group: null = all, "" = manual, else a subscription name. */
+    fun inGroup(s: XrayServer, group: String?) = when (group) {
+        null -> true
+        "" -> s.subscription == null
+        else -> s.subscription == group
+    }
+
+    fun deleteGroup(group: String?) {
+        xrayServers.removeAll { inGroup(it, group) }
+        if (group != null && group != "") { subscriptions.removeAll { it.name == group }; saveSubs() }
+        if (xrayServers.none { it.id == selectedServerId }) selectedServerId = xrayServers.firstOrNull()?.id
+        saveServers()
+    }
+
+    fun exportGroup(group: String?): String = xrayServers.filter { inGroup(it, group) }.joinToString("\n") { it.raw }
+
+    fun sortByResult(group: String?) {
+        fun key(s: XrayServer): Int { val v = s.pingMs ?: s.tcpMs; return if (v == null || v < 0) Int.MAX_VALUE else v }
+        val sortedGroup = xrayServers.filter { inGroup(it, group) }.sortedBy(::key)
+        val others = xrayServers.filter { !inGroup(it, group) }
+        xrayServers.clear(); xrayServers.addAll(sortedGroup + others)
+        saveServers()
+    }
+
+    private fun updateResult(id: String, f: (XrayServer) -> XrayServer) {
+        val i = xrayServers.indexOfFirst { it.id == id }
+        if (i >= 0) xrayServers[i] = f(xrayServers[i])
+    }
+
+    /** Real delay test through the Xray core (demo values in screenshot tests). */
+    fun delayTest(group: String?) {
+        val list = xrayServers.filter { inGroup(it, group) }
+        val t = tools ?: return mockPingAll()
+        if (testing || list.isEmpty()) return
+        testing = true
+        list.forEach { s -> updateResult(s.id) { it.copy(pingMs = null, tcpMs = null) } }
+        t.delayTest(list, { id, ms -> updateResult(id) { it.copy(pingMs = ms) } }, { testing = false })
+    }
+
+    fun tcping(group: String?) {
+        val list = xrayServers.filter { inGroup(it, group) }
+        val t = tools ?: return
+        if (testing || list.isEmpty()) return
+        testing = true
+        list.forEach { s -> updateResult(s.id) { it.copy(pingMs = null, tcpMs = null) } }
+        t.tcping(list, { id, ms -> updateResult(id) { it.copy(tcpMs = ms) } }, { testing = false })
+    }
+
+    fun testOne(id: String) {
+        val s = xrayServers.firstOrNull { it.id == id } ?: return
+        val t = tools ?: return
+        updateResult(id) { it.copy(pingMs = null, tcpMs = null) }
+        t.delayTest(listOf(s), { sid, ms -> updateResult(sid) { it.copy(pingMs = ms) } }, {})
+    }
+
+    // ------------------------------------------------------------------ subscriptions
+
+    /** Adds (or renames the URL of) a subscription and downloads it. */
+    fun addSubscription(name: String, url: String, onDone: (String) -> Unit) {
+        val n = name.trim().ifBlank { url.substringAfter("://").substringBefore('/').take(24) }
+        val i = subscriptions.indexOfFirst { it.name == n }
+        if (i >= 0) subscriptions[i] = subscriptions[i].copy(url = url.trim()) else subscriptions += Subscription(n, url.trim())
+        saveSubs()
+        updateSubscription(n, onDone)
+    }
+
+    /** Downloads a subscription and replaces its group with what it lists now. */
+    fun updateSubscription(name: String, onDone: (String) -> Unit) {
+        val sub = subscriptions.firstOrNull { it.name == name } ?: return
+        val t = tools ?: return
+        updatingSubs = true
+        t.fetch(sub.url) { r ->
+            updatingSubs = false
+            r.onSuccess { body ->
+                val list = XrayLinkParser.parseAny(body, sub.name).map(::withId).distinctBy { it.id }
+                if (list.isEmpty()) { onDone("0"); return@onSuccess }
+                val keepSelected = selectedServerId
+                xrayServers.removeAll { it.subscription == sub.name }
+                xrayServers.addAll(list)
+                val i = subscriptions.indexOfFirst { it.name == sub.name }
+                if (i >= 0) subscriptions[i] = subscriptions[i].copy(updatedAt = System.currentTimeMillis())
+                if (xrayServers.none { it.id == keepSelected }) selectedServerId = xrayServers.firstOrNull()?.id
+                saveServers(); saveSubs()
+                onDone(list.size.toString())
+            }.onFailure { onDone("!" + (it.message ?: "error")) }
+        }
     }
 
     /** Demo ping: deterministic pseudo latency (screenshot tests). */
@@ -213,11 +363,6 @@ class AppState(
         xrayServers.clear(); xrayServers.addAll(updated)
     }
 
-    fun sortByPing() {
-        val sorted = xrayServers.sortedBy { if (it.pingMs == null || it.pingMs < 0) Int.MAX_VALUE else it.pingMs }
-        xrayServers.clear(); xrayServers.addAll(sorted)
-    }
-
     fun seedDemoServers() {
         if (xrayServers.isNotEmpty()) return
         val demo = listOf(
@@ -227,7 +372,9 @@ class AppState(
             "vless://00000000-0000-0000-0000-000000000003@tr.example.com:8443?type=xhttp&security=tls#%D8%AA%D8%B1%DA%A9%DB%8C%D9%87%201",
             "ss://YWVzLTI1Ni1nY206cGFzcw@fi.example.com:8388#Finland%20FI-1",
         )
+        subscriptions += Subscription("iproxi", "https://example.com/sub")
         addServers(demo.mapNotNull { XrayLinkParser.parseLine(it, "iproxi") })
+        addServers(listOf(XrayLinkParser.parseLine("vless://00000000-0000-0000-0000-000000000009@jp.example.com:443?type=tcp&security=reality#Japan%20JP")!!))
         mockPingAll()
     }
 }

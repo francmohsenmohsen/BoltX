@@ -34,6 +34,7 @@ class ScreenshotTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private fun shot(name: String, tab: Tab, lang: Lang = Lang.FA, advanced: Boolean = false, sheetMore: Boolean = false, setup: AppState.() -> Unit = {}) {
+        app.boltx.vpn.Plan.lanternShipped = true
         val st = AppState(null).apply {
             if (lang == Lang.EN) setLanguage(Lang.EN)
             seedDemoServers()
@@ -50,12 +51,19 @@ class ScreenshotTest {
 
     @Test fun homeIdle() = shot("home", Tab.Home)
     @Test fun homeConnected() = shot("home-connected", Tab.Home) {
-        conn = ConnState.Connected; livePing = 96; exitIp = "185.220.101.42"
+        conn = ConnState.Connected; livePing = 96; exitIp = "185.220.101.42"; liveCountry = "de"; connectedRoute = "MASQUE · HTTP/2 · 162.159.199.2:443 · chatgpt.com"
         speedHistory.addAll(List(32) { i -> 0.4f + 0.3f * kotlin.math.sin(i * 0.6f) + if (i > 22) 0.2f else 0f })
     }
     @Test fun protocols() = shot("protocols", Tab.Protocols)
     @Test fun sheetXray() = shot("sheet-xray", Tab.Protocols) { selectCore("xray"); settingsCoreId = "xray" }
-    @Test fun sheetWarp() = shot("sheet-warp", Tab.Protocols, sheetMore = true) { selectCore("warp"); settingsCoreId = "warp" }
+    @Test fun sheetXrayOpen() = shot("sheet-xray-open", Tab.Protocols, sheetMore = true) { selectCore("xray"); settingsCoreId = "xray" }
+    @Test fun sheetWarp() = shot("sheet-warp", Tab.Protocols) { selectCore("warp"); settingsCoreId = "warp"; coreInfo["warp/forgetRoutes"] = "3" }
+    @Test fun sheetWarpOpen() = shot("sheet-warp-open", Tab.Protocols, sheetMore = true) { selectCore("warp"); settingsCoreId = "warp" }
+    @Test fun sheetLantern() = shot("sheet-lantern", Tab.Protocols) { selectCore("lantern"); settingsCoreId = "lantern" }
+    @Test fun protocolsWarp() = shot("protocols-warp", Tab.Protocols) { selectCore("warp") }
+    @Test fun xrayConnected() = shot("xray-connected", Tab.Xray) {
+        conn = ConnState.Connected; connectMs = 1240; exitIp = "104.28.211.7"; liveCountry = "de"; livePing = 96
+    }
     @Test fun xray() = shot("xray", Tab.Xray)
     @Test fun settings() = shot("settings", Tab.Settings, advanced = true)
     /** Every core logo in a grid at carousel and list sizes, to eyeball crispness and alignment. */
@@ -87,5 +95,6 @@ class ScreenshotTest {
         rule.onRoot().captureRoboImage("build/outputs/roborazzi/boltx-logos.png")
     }
 
-    @Test fun homeEnglish() = shot("home-en", Tab.Home, Lang.EN) { conn = ConnState.Connected; livePing = 84; exitIp = "185.220.101.42" }
+    @Test fun homeEnglish() = shot("home-en", Tab.Home, Lang.EN) { conn = ConnState.Connected; livePing = 84; exitIp = "185.220.101.42"; liveCountry = "nl" }
+    @Test fun homeConnecting() = shot("home-connecting", Tab.Home) { selectCore("warp"); conn = ConnState.Connecting; connectDetail = "MASQUE · HTTP/2 · 162.159.199.2:443 · chatgpt.com" }
 }

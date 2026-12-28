@@ -5,4 +5,6 @@
     <string name="vpn_connecting">در حال اتصال…</string>
     <string name="vpn_connected">متصل با %1$s</string>
     <string name="vpn_disconnect">قطع اتصال</string>
+    <string name="warp_registering">ساخت حساب وارپ…</string>
+    <string name="warp_scanning">اسکن اندپوینت‌ها با SNI %1$s</string>
 </resources>

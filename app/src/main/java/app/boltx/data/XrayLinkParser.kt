@@ -14,20 +14,53 @@ data class XrayServer(
     val countryCode: String?,
     val subscription: String?, // null = manual
     val raw: String,
-    val pingMs: Int? = null,   // null = untested, -1 = timeout
+    val pingMs: Int? = null,   // real delay through Xray; null = untested, -1 = timeout
+    val tcpMs: Int? = null,    // TCPing; null = untested, -1 = timeout
 )
 
 object XrayLinkParser {
 
     /** Parses clipboard text: one or many share links, or a base64 subscription body. */
     fun parseAny(text: String, subscription: String? = null): List<XrayServer> {
-        val trimmed = text.trim()
+        val trimmed = text.trim().removePrefix("\uFEFF")
         if (trimmed.isEmpty()) return emptyList()
-        val direct = trimmed.lines().mapNotNull { parseLine(it.trim(), subscription) }
+        val direct = splitLinks(trimmed).mapNotNull { parseLine(it, subscription) }
         if (direct.isNotEmpty()) return direct
         // Maybe a base64 subscription body.
-        val decoded = b64(trimmed.replace("\n", "").replace("\r", "")) ?: return emptyList()
+        val decoded = b64(trimmed.replace("\n", "").replace("\r", "").replace(" ", "")) ?: return emptyList()
         return decoded.lines().mapNotNull { parseLine(it.trim(), subscription) }
+    }
+
+    private val linkStart = Regex("(?i)(?<![a-z0-9])(vless|vmess|trojan|ss)://")
+
+    /** Splits text that holds several links (one per line, or pasted back to back) at each link's scheme. */
+    fun splitLinks(text: String): List<String> {
+        val starts = linkStart.findAll(text).map { it.range.first }.toList()
+        return starts.mapIndexed { i, st -> text.substring(st, if (i + 1 < starts.size) starts[i + 1] else text.length).trim() }
+            .map { it.lineSequence().first().trim() }
+            .filter { it.isNotEmpty() }
+    }
+
+    /** The link with its remark replaced (vmess keeps it inside the JSON as "ps"). */
+    fun withRemark(raw: String, remark: String): String {
+        if (remark.isBlank()) return raw
+        if (raw.startsWith("vmess://", true)) {
+            val json = b64(raw.substringAfter("://").substringBefore('#')) ?: return raw
+            return runCatching {
+                val o = org.json.JSONObject(json).put("ps", remark)
+                "vmess://" + java.util.Base64.getEncoder().encodeToString(o.toString().toByteArray())
+            }.getOrDefault(raw)
+        }
+        return raw.substringBefore('#') + "#" + java.net.URLEncoder.encode(remark, "UTF-8").replace("+", "%20")
+    }
+
+    /** What makes two links the same server, ignoring the remark. */
+    fun identity(raw: String): String {
+        if (raw.startsWith("vmess://", true)) {
+            val json = b64(raw.substringAfter("://").substringBefore('#')) ?: return raw
+            return runCatching { org.json.JSONObject(json).apply { remove("ps") }.toString() }.getOrDefault(raw)
+        }
+        return raw.substringBefore('#').trim()
     }
 
     fun parseLine(line: String, subscription: String? = null): XrayServer? = try {

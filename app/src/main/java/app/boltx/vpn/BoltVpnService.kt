@@ -26,8 +26,10 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * The real tunnel: Android VpnService (TUN) -> hev-socks5-tunnel -> local SOCKS5 of the running core.
- * BoltX's own app is excluded from the VPN, so the cores' sockets reach the internet directly (no loop).
+ * The real tunnel: Android VpnService (TUN) -> hev-socks5-tunnel -> Xray's local SOCKS5 port. Xray is the router
+ * in front of every core: it carries Xray links itself, WARP-over-WireGuard as an outbound, and forwards to the
+ * SOCKS port of cores that run as their own process (WARP-over-MASQUE via usque, Lantern).
+ * BoltX's own app (and so its child processes) is excluded from the VPN, so the cores reach the internet directly.
  */
 class BoltVpnService : VpnService() {
     companion object {
@@ -46,6 +48,8 @@ class BoltVpnService : VpnService() {
         fun stop(ctx: Context) {
             ctx.startService(Intent(ctx, BoltVpnService::class.java).setAction(ACTION_STOP))
         }
+
+        fun xrayLogFile(ctx: Context) = File(File(ctx.filesDir, "xray"), "error.log")
     }
 
     @Volatile private var running = false
@@ -54,6 +58,7 @@ class BoltVpnService : VpnService() {
     private var controller: CoreController? = null
     private var tun: ParcelFileDescriptor? = null
     private var hevStarted = false
+    private val procs = mutableListOf<NativeProc>()
     private val lock = Any()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -77,63 +82,267 @@ class BoltVpnService : VpnService() {
         super.onDestroy()
     }
 
-    // ---------------------------------------------------------------- connect
+    // ---------------------------------------------------------------- plan
+
+    private data class Win(val core: String, val via: String? = null, val route: String? = null)
+
+    private class Ctx(
+        val plan: JSONObject,
+        val gen: Int,
+        val timeoutMs: Int,
+        val tuning: XrayTuning,
+        val net: String,
+        val upstreamPort: Int,
+        val lanternPort: Int,
+    ) {
+        val wj: JSONObject = plan.optJSONObject("warp") ?: JSONObject()
+        val lj: JSONObject = plan.optJSONObject("lantern") ?: JSONObject()
+        fun w(k: String, d: String = "") = wj.optString(k, d)
+    }
+
+    private fun detail(s: String?) = VpnBus.set { it.copy(detail = s) }
 
     private fun runPlan(plan: JSONObject, gen: Int) {
-        val steps = plan.getJSONArray("steps")
-        val timeoutMs = plan.optInt("timeout", 12) * 1000
-        val bypass = plan.optBoolean("bypassIran", true)
-        val tj = plan.getJSONObject("tuning")
-        val tuning = XrayTuning(
-            fingerprint = tj.optString("fp", "chrome").ifBlank { "chrome" },
-            fragment = tj.optBoolean("fragment", true),
-            fragLength = tj.optString("fragLen", "10-20").ifBlank { "10-20" },
-            fragInterval = tj.optString("fragInt", "10-20").ifBlank { "10-20" },
-            mux = tj.optBoolean("mux"),
-            allowInsecure = tj.optBoolean("insecure"),
-            bypassIran = bypass,
-        )
-        val wj = plan.getJSONObject("warp")
-        VpnBus.set { VpnBus.Status(ConnState.Connecting, coreId = steps.getJSONObject(0).getString("core")) }
+        val started = System.currentTimeMillis()
+        val xj = plan.optJSONObject("xray") ?: JSONObject()
+        val logFile = xrayLogFile(this).also { it.parentFile?.mkdirs(); runCatching { it.writeText("") } }
+        val tuning = XrayTuning.from({ xj.optString(it) }, plan.optBoolean("bypassIran", true), logFile.absolutePath)
+        val upstream = if (tuning.socksPort == 10809) 10819 else 10809
+        val lanternPort = if (tuning.socksPort == 10810) 10820 else 10810
+        val net = NetKey.current(this)
+        val c = Ctx(plan, gen, plan.optInt("timeout", 12).coerceIn(4, 120) * 1000, tuning, net, upstream, lanternPort)
+        val steps = (0 until plan.getJSONArray("steps").length()).map { plan.getJSONArray("steps").getJSONObject(it) }.toMutableList()
+        // Smart auto: the core that won on this network last time goes first.
+        if (plan.optString("launched") == "auto" && plan.optBoolean("smart")) {
+            getSharedPreferences("smart", MODE_PRIVATE).getString(net, null)?.let { winner ->
+                steps.indexOfFirst { it.getString("core") == winner }.takeIf { it > 0 }?.let { steps.add(0, steps.removeAt(it)) }
+            }
+        }
+        VpnBus.log("vpn", "connect: ${steps.joinToString(" → ") { it.getString("core") }} on ${NetKey.label(net)}")
+        VpnBus.set { VpnBus.Status(ConnState.Connecting, coreId = steps.firstOrNull()?.getString("core"), socksPort = tuning.socksPort) }
         try {
             prepareXrayEnv()
-            var connected: Pair<String, String?>? = null
+            var won: Win? = null
             var lastError = "no core connected"
-            for (i in 0 until steps.length()) {
+            for (step in steps) {
                 if (!alive(gen)) return
-                val step = steps.getJSONObject(i)
                 val core = step.getString("core")
                 VpnBus.set { it.copy(coreId = core, via = null) }
-                val direct = runCatching {
+                VpnBus.log("vpn", "trying $core")
+                val r = runCatching {
                     when (core) {
-                        "xray" -> XrayConfig.forLink(step.getString("link"), tuning)
-                        "warp" -> XrayConfig.forWarp(warpProfile(wj), bypass)
+                        "xray" -> connectXray(c, step)
+                        "warp" -> connectWarp(c)
+                        "lantern" -> connectLantern(c)
                         else -> throw IllegalStateException("$core not attached")
                     }
                 }
-                val cfg = direct.getOrElse { lastError = it.message ?: it.javaClass.simpleName; null }
-                if (cfg != null && tryCore(cfg, timeoutMs, gen)) { connected = core to null; break }
-                if (cfg != null) lastError = "$core: timeout"
-                if (step.optBoolean("fallback") && core != "warp" && alive(gen)) {
-                    VpnBus.set { it.copy(via = "warp") }
-                    val chained = runCatching { XrayConfig.forLink(step.getString("link"), tuning, warpFallback = warpProfile(wj)) }
-                        .getOrElse { lastError = it.message ?: "warp"; null }
-                    if (chained != null && tryCore(chained, timeoutMs + 6000, gen)) { connected = core to "warp"; break }
-                }
+                r.exceptionOrNull()?.let { lastError = it.message ?: it.javaClass.simpleName; VpnBus.log(core, "failed: $lastError") }
+                won = r.getOrNull()
+                if (won != null) break
+                if (r.isSuccess) lastError = "$core: timeout"
+                stopAll()
             }
             if (!alive(gen)) return
-            val won = connected ?: run { shutdown(lastError); return }
-            establishTunnel(plan)
-            VpnBus.set { it.copy(state = ConnState.Connected, coreId = won.first, via = won.second, error = null) }
-            goForeground(getString(R.string.vpn_connected, won.first.replaceFirstChar { c -> c.uppercase() }))
-            monitor(gen)
+            val w = won ?: run { shutdown(lastError); return }
+            establishTunnel(xj.optString("tunMtu").toIntOrNull()?.coerceIn(1280, 9000) ?: 1500, tuning.socksPort)
+            if (plan.optString("launched") == "auto") getSharedPreferences("smart", MODE_PRIVATE).edit().putString(net, w.core).apply()
+            val ms = System.currentTimeMillis() - started
+            VpnBus.log("vpn", "connected with ${w.core}${w.via?.let { " via $it" } ?: ""}${w.route?.let { " · $it" } ?: ""} in $ms ms")
+            VpnBus.set { it.copy(state = ConnState.Connected, coreId = w.core, via = w.via, error = null, detail = null, route = w.route, connectMs = ms) }
+            goForeground(getString(R.string.vpn_connected, w.core.replaceFirstChar { ch -> ch.uppercase() }))
+            monitor(gen, tuning.socksPort)
         } catch (t: Throwable) {
             Log.e(TAG, "connect failed", t)
+            VpnBus.log("vpn", "error: ${t.message}")
             if (alive(gen)) shutdown(t.message ?: t.javaClass.simpleName)
         }
     }
 
     private fun alive(gen: Int) = running && gen == generation
+
+    // ---------------------------------------------------------------- Xray links
+
+    private fun connectXray(c: Ctx, step: JSONObject): Win? {
+        val link = step.getString("link")
+        detail("Xray")
+        if (tryXray(XrayConfig.forLink(link, c.tuning), c.timeoutMs, c)) return Win("xray")
+        if (!step.optBoolean("fallback") || !alive(c.gen)) return null
+        VpnBus.log("xray", "direct timed out; retrying through WARP")
+        VpnBus.set { it.copy(via = "warp") }
+        val dialer = if (c.w("method", "masque_h2") == "wireguard") {
+            Dialer.Wg(wgProfile(c).copy(endpoint = c.w("endpoint").takeIf { c.w("endpointMode") == "manual" && it.isNotBlank() } ?: "engage.cloudflareclient.com:2408"))
+        } else {
+            masqueUp(c) ?: return null
+            Dialer.Socks(c.upstreamPort)
+        }
+        return if (tryXray(XrayConfig.forLink(link, c.tuning, dialer), c.timeoutMs + 6000, c)) Win("xray", via = "warp") else null
+    }
+
+    // ---------------------------------------------------------------- WARP
+
+    private fun routesToTry(c: Ctx, method: String, fresh: () -> List<WarpRoute>): Sequence<WarpRoute> = sequence {
+        val learned = if (c.w("learn", "true") == "true")
+            LearnedRoutes(this@BoltVpnService).get("warp", c.net).mapNotNull { WarpRoute.decode(it) }.filter { it.method == method }
+        else emptyList()
+        val manual = c.w("endpointMode") == "manual"
+        if (!manual) yieldAll(learned)
+        val seen = learned.map { it.encode() }.toMutableSet()
+        for (r in fresh()) if (manual || seen.add(r.encode())) yield(r)
+    }
+
+    private fun snis(c: Ctx) = c.w("sni").lines().map { it.trim() }.filter { it.isNotEmpty() }
+        .ifEmpty { listOf("chatgpt.com", "www.chess.com", "auth.vercel.com", "hcaptcha.com") }
+
+    private fun manualRoutes(c: Ctx, method: String): List<WarpRoute> {
+        val (h, p) = WarpRoute.splitHostPort(c.w("endpoint")) ?: throw IllegalStateException("WARP: manual endpoint must be ip:port")
+        return if (method == "wireguard") listOf(WarpRoute(method, h, p)) else snis(c).map { WarpRoute(method, h, p, it) }
+    }
+
+    private fun want(c: Ctx) = when (c.w("scan", "balanced")) { "fast" -> 3; "deep" -> 8; else -> 5 }
+
+    private fun connectWarp(c: Ctx): Win? {
+        val method = c.w("method", "masque_h2")
+        if (method == "wireguard") return connectWarpWg(c)
+        val route = masqueUp(c) ?: return null
+        detail("Xray → MASQUE")
+        return if (tryXray(XrayConfig.forSocksUpstream(c.upstreamPort, c.tuning), c.timeoutMs, c)) Win("warp", route = route.label()) else null
+    }
+
+    /** Brings up usque on the upstream port with the first route that carries traffic; null if none did. */
+    private fun masqueUp(c: Ctx): WarpRoute? {
+        val method = c.w("method", "masque_h2").let { if (it == "wireguard") "masque_h2" else it }
+        val masque = Masque(this)
+        detail(getString(R.string.warp_registering))
+        masque.ensureAccount(c.w("license")) { VpnBus.log("warp", "account: $it") }
+        val o = MasqueOptions(
+            mtu = c.w("mtu").toIntOrNull()?.coerceIn(1200, 1500) ?: 1280,
+            keepaliveSec = c.w("keepalive").toIntOrNull()?.coerceIn(5, 300) ?: 25,
+            dns = c.w("dns", "1.1.1.1,1.0.0.1").split(',', ' ', '\n').map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf("1.1.1.1") },
+            tunnelV6 = c.w("tunnelV6") == "true",
+            fragment = c.w("fragment") == "true",
+            fragLen = c.w("fragLen", "8-64").ifBlank { "8-64" },
+            fragInterval = c.w("fragInt", "5-20").ifBlank { "5-20" },
+            quicNoise = c.w("quicNoise", "2").toIntOrNull()?.coerceIn(0, 10) ?: 2,
+        )
+        val ipv = c.w("ipVersion", "v4")
+        val fresh: () -> List<WarpRoute> = {
+            when {
+                c.w("endpointMode") == "manual" -> manualRoutes(c, method)
+                method == "masque_h3" -> Scanner.h3Candidates(c.w("scan", "balanced"), ipv).map { (h, p) -> WarpRoute(method, h, p, snis(c).first()) }
+                else -> scanH2(c, masque, ipv)
+            }
+        }
+        val learnedRoutes = LearnedRoutes(this)
+        val perTry = if (method == "masque_h3") minOf(c.timeoutMs, 9000) else maxOf(c.timeoutMs, 10000)
+        for (route in routesToTry(c, method, fresh)) {
+            if (!alive(c.gen)) return null
+            detail(route.label())
+            VpnBus.log("warp", "trying ${route.label()}")
+            stopProcs()
+            val proc = masque.start(route, o, c.upstreamPort) {}
+            synchronized(lock) { procs += proc }
+            if (waitSocks(c, c.upstreamPort, perTry) { !proc.alive }) {
+                if (c.w("learn", "true") == "true") learnedRoutes.remember("warp", c.net, route.encode())
+                VpnBus.log("warp", "carried traffic: ${route.label()}")
+                return route
+            }
+            VpnBus.log("warp", "no traffic through ${route.label()}: ${proc.lastLine}")
+            if (c.w("learn", "true") == "true") learnedRoutes.forget("warp", c.net, route.encode())
+            proc.stop()
+        }
+        return null
+    }
+
+    private fun scanH2(c: Ctx, masque: Masque, ipv: String): List<WarpRoute> {
+        var mismatch = 0
+        fun run(): List<Scanner.Hit> = Scanner.scanH2(
+            Scanner.h2Candidates(c.w("scan", "balanced"), ipv), snis(c), masque.pinnedKey(), want(c),
+            alive = { alive(c.gen) },
+            onProgress = { sni -> detail(getString(R.string.warp_scanning, sni)); VpnBus.log("warp", "scanning HTTP/2 endpoints with SNI $sni") },
+            keyMismatch = { mismatch++ },
+        )
+        var hits = run()
+        if (hits.isEmpty() && mismatch > 0 && alive(c.gen)) {
+            VpnBus.log("warp", "$mismatch endpoints showed another key; re-enrolling to refresh it")
+            masque.reenroll()
+            hits = run()
+        }
+        VpnBus.log("warp", "scan found ${hits.size}: ${hits.joinToString { "${it.host}:${it.port} ${it.ms}ms" }}")
+        return hits.map { WarpRoute("masque_h2", it.host, it.port, it.sni) }
+    }
+
+    private fun connectWarpWg(c: Ctx): Win? {
+        val base = wgProfile(c)
+        val chain = if (c.w("chain") == "xray") c.wj.optString("chainLink").ifBlank { throw IllegalStateException("WARP chain: add an Xray config first") } else null
+        val fresh: () -> List<WarpRoute> = {
+            if (c.w("endpointMode") == "manual") manualRoutes(c, "wireguard")
+            else Scanner.wgCandidates(c.w("scan", "balanced")).map { (h, p) -> WarpRoute("wireguard", h, p) }
+        }
+        val perTry = minOf(c.timeoutMs, 10000)
+        val learnedRoutes = LearnedRoutes(this)
+        for (route in routesToTry(c, "wireguard", fresh)) {
+            if (!alive(c.gen)) return null
+            detail(route.label())
+            val p = base.copy(endpoint = route.hostPort)
+            if (tryXray(XrayConfig.forWarp(p, c.tuning, chain), perTry, c)) {
+                if (c.w("learn", "true") == "true") learnedRoutes.remember("warp", c.net, route.encode())
+                return Win("warp", via = if (chain != null) "xray" else null, route = route.label())
+            }
+            if (c.w("learn", "true") == "true") learnedRoutes.forget("warp", c.net, route.encode())
+        }
+        return null
+    }
+
+    private fun wgProfile(c: Ctx): WarpProfile {
+        val prefs = getSharedPreferences("warp", MODE_PRIVATE)
+        var base = prefs.getString("profile", null)?.let { Warp.fromJson(it) }?.takeIf { it.token.isNotBlank() }
+        if (base == null) {
+            detail(getString(R.string.warp_registering))
+            base = Warp.register().also { prefs.edit().putString("profile", Warp.toJson(it)).putString("license", "").apply() }
+        }
+        val license = c.w("license").trim()
+        if (license.isNotBlank() && license != prefs.getString("license", "")) {
+            Warp.applyLicense(base.id, base.token, license)
+            prefs.edit().putString("license", license).apply()
+            VpnBus.log("warp", "WARP+ key bound to the WireGuard device")
+        }
+        return base.copy(
+            mtu = c.w("mtu").toIntOrNull()?.coerceIn(1200, 1500) ?: 1280,
+            noise = c.w("noise", "true") != "false",
+            ipv6 = c.w("tunnelV6") == "true",
+            keepAlive = c.w("keepalive").toIntOrNull()?.coerceIn(5, 300) ?: 25,
+        )
+    }
+
+    // ---------------------------------------------------------------- Lantern
+
+    private fun connectLantern(c: Ctx): Win? {
+        val lantern = Lantern(this)
+        if (!lantern.available) throw IllegalStateException("Lantern engine missing from this build")
+        val o = LanternOptions(
+            location = c.lj.optString("location"),
+            smartRouting = c.lj.optString("smartRouting") == "true",
+            adBlock = c.lj.optString("adBlock") == "true",
+            telemetry = c.lj.optString("telemetry") == "true",
+        )
+        detail("Lantern")
+        var failed: String? = null
+        val proc = lantern.start(c.lanternPort, o) { ev, j ->
+            when (ev) {
+                "status" -> detail("Lantern · " + j.optString("msg"))
+                "error" -> failed = j.optString("msg")
+            }
+        }
+        synchronized(lock) { procs += proc }
+        // First start fetches Lantern's config (through its own fronting); give it longer than one attempt.
+        val ok = waitSocks(c, c.lanternPort, maxOf(c.timeoutMs, 90000)) { !proc.alive || failed != null }
+        if (!ok) { failed?.let { throw IllegalStateException("Lantern: $it") }; return null }
+        detail("Xray → Lantern")
+        return if (tryXray(XrayConfig.forSocksUpstream(c.lanternPort, c.tuning), c.timeoutMs, c)) Win("lantern") else null
+    }
+
+    // ---------------------------------------------------------------- engine helpers
 
     private fun prepareXrayEnv() {
         val dir = File(filesDir, "xray").apply { mkdirs() }
@@ -150,44 +359,41 @@ class BoltVpnService : VpnService() {
         Libv2ray.initCoreEnv(dir.absolutePath, "")
     }
 
-    private fun warpProfile(wj: JSONObject): WarpProfile {
-        val prefs = getSharedPreferences("warp", MODE_PRIVATE)
-        val base = prefs.getString("profile", null)?.let { Warp.fromJson(it) } ?: Warp.register().also {
-            prefs.edit().putString("profile", Warp.toJson(it)).apply()
+    /** Waits until a real HTTPS request gets through SOCKS [port]; [failed] ends the wait early. */
+    private fun waitSocks(c: Ctx, port: Int, timeoutMs: Int, failed: () -> Boolean = { false }): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (alive(c.gen) && System.currentTimeMillis() < deadline && !failed()) {
+            val left = (deadline - System.currentTimeMillis()).toInt().coerceIn(1000, 8000)
+            if (Probe.latency(port, left) != null) return true
+            Thread.sleep(400)
         }
-        val endpoint = wj.optString("endpoint").ifBlank { base.endpoint }
-        return base.copy(endpoint = endpoint, mtu = wj.optInt("mtu", 1280), noise = wj.optBoolean("noise", true), ipv6 = wj.optBoolean("ipv6"))
+        return false
     }
 
     /** Starts Xray with [config] and checks a real request gets through its SOCKS port within [timeoutMs]. */
-    private fun tryCore(config: String, timeoutMs: Int, gen: Int): Boolean {
+    private fun tryXray(config: String, timeoutMs: Int, c: Ctx): Boolean {
         stopXray()
-        val c = Libv2ray.newCoreController(object : CoreCallbackHandler {
+        val ctl = Libv2ray.newCoreController(object : CoreCallbackHandler {
             override fun startup(): Long = 0
             override fun shutdown(): Long = 0
             override fun onEmitStatus(p0: Long, p1: String?): Long = 0
         })
-        synchronized(lock) { controller = c }
+        synchronized(lock) { controller = ctl }
         try {
-            c.startLoop(config, 0)
+            ctl.startLoop(config, 0)
         } catch (t: Throwable) {
-            Log.w(TAG, "xray start failed: ${t.message}")
+            VpnBus.log("xray", "start failed: ${t.message}")
             stopXray(); return false
         }
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (alive(gen) && System.currentTimeMillis() < deadline) {
-            val left = (deadline - System.currentTimeMillis()).toInt().coerceAtLeast(1000)
-            if (Probe.latency(XrayConfig.SOCKS_PORT, left) != null) return true
-            Thread.sleep(400)
-        }
+        if (waitSocks(c, c.tuning.socksPort, timeoutMs)) return true
         stopXray()
         return false
     }
 
-    private fun establishTunnel(plan: JSONObject) {
+    private fun establishTunnel(mtu: Int, socksPort: Int) {
         val b = Builder()
             .setSession("BoltX")
-            .setMtu(1500)
+            .setMtu(mtu)
             .addAddress("172.19.0.1", 30)
             .addRoute("0.0.0.0", 0)
             .addAddress("fdfe:dcba:9876::1", 126)
@@ -203,11 +409,11 @@ class BoltVpnService : VpnService() {
         conf.writeText(
             """
             tunnel:
-              mtu: 1500
+              mtu: $mtu
               ipv4: 172.19.0.1
               ipv6: 'fdfe:dcba:9876::1'
             socks5:
-              port: ${XrayConfig.SOCKS_PORT}
+              port: $socksPort
               address: 127.0.0.1
               udp: 'udp'
             misc:
@@ -220,11 +426,11 @@ class BoltVpnService : VpnService() {
     }
 
     /** Live stats: download rate every second, latency every 5 s, exit IP once (then every 2 min). */
-    private fun monitor(gen: Int) {
+    private fun monitor(gen: Int, port: Int) {
         val pool = Executors.newSingleThreadExecutor()
         var lastRx = -1L; var tick = 0L
         try {
-            pool.submit { Probe.trace(XrayConfig.SOCKS_PORT)?.let { t -> VpnBus.set { it.copy(ip = t.ip, country = t.country) } } }
+            pool.submit { Probe.trace(port)?.let { t -> VpnBus.set { it.copy(ip = t.ip, country = t.country) } } }
             while (alive(gen)) {
                 val stats = runCatching { TProxyService.TProxyGetStats() }.getOrNull()
                 val rx = stats?.getOrNull(3) ?: 0L
@@ -232,8 +438,10 @@ class BoltVpnService : VpnService() {
                 lastRx = rx
                 tick++
                 VpnBus.set { it.copy(rxRate = rate, sample = tick) }
-                if (tick % 5 == 1L) pool.submit { Probe.latency(XrayConfig.SOCKS_PORT)?.let { p -> VpnBus.set { it.copy(ping = p) } } }
-                if (tick % 120 == 0L) pool.submit { Probe.trace(XrayConfig.SOCKS_PORT)?.let { t -> VpnBus.set { it.copy(ip = t.ip, country = t.country) } } }
+                if (tick % 5 == 1L) pool.submit { Probe.latency(port)?.let { p -> VpnBus.set { it.copy(ping = p) } } }
+                if (tick % 120 == 0L) pool.submit { Probe.trace(port)?.let { t -> VpnBus.set { it.copy(ip = t.ip, country = t.country) } } }
+                val dead = synchronized(lock) { procs.firstOrNull { !it.alive } }
+                if (dead != null) { VpnBus.log("vpn", "a core process exited: ${dead.lastLine}"); shutdown("core exited: ${dead.lastLine}"); return }
                 Thread.sleep(1000)
             }
         } finally {
@@ -249,10 +457,17 @@ class BoltVpnService : VpnService() {
         runCatching { c.stopLoop() }
     }
 
+    private fun stopProcs() {
+        val list = synchronized(lock) { procs.toList().also { procs.clear() } }
+        list.forEach { it.stop() }
+    }
+
+    private fun stopAll() { stopXray(); stopProcs() }
+
     private fun shutdownEngines() {
         running = false
         if (hevStarted) { runCatching { TProxyService.TProxyStopService() }; hevStarted = false }
-        stopXray()
+        stopAll()
         synchronized(lock) { runCatching { tun?.close() }; tun = null }
     }
 

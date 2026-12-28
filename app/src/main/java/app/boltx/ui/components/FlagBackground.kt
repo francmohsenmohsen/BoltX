@@ -56,15 +56,15 @@ private class FlagShader(bmp: ImageBitmap) {
 
 /**
  * Full-screen background: the exit country's flag, gently waving (AGSL on 33+, static below),
- * under a midnight gradient. Dim when disconnected, brighter when connected; crossfades on country change.
+ * under a midnight gradient. Shown only for the real exit country while connected (null = no flag). Dim when disconnected, brighter when connected; crossfades on country change.
  */
 @Composable
-fun FlagBackground(code: String, connected: Boolean, enabled: Boolean, time: Float, modifier: Modifier = Modifier) {
+fun FlagBackground(code: String?, connected: Boolean, enabled: Boolean, time: Float, modifier: Modifier = Modifier) {
     val bright by animateFloatAsState(if (!enabled) 0f else if (connected) 0.62f else 0.26f, tween(900), label = "flagA")
     Box(modifier.fillMaxSize()) {
         if (enabled) {
             Crossfade(targetState = code, animationSpec = tween(700), label = "flagX") { c ->
-                val bmp = rememberFlag(c)
+                val bmp = c?.let { rememberFlag(it) }
                 if (bmp != null) {
                     Box(Modifier.fillMaxSize().graphicsLayer { alpha = bright }) {
                         if (LocalUseShaders.current && Build.VERSION.SDK_INT >= 33) {

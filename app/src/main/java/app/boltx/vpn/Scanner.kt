@@ -1,0 +1,146 @@
+package app.boltx.vpn
+
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.security.PublicKey
+import java.security.cert.X509Certificate
+import java.util.concurrent.ExecutorCompletionService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SNIHostName
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.X509TrustManager
+import kotlin.random.Random
+
+/**
+ * Finds Cloudflare WARP endpoints that answer on this network. Address pools and ports are what Cloudflare
+ * serves today (MASQUE over HTTP/2: all of 162.159.198.0/24 and 162.159.199.0/24 on TCP; over HTTP/3 only the
+ * first two addresses of each; WireGuard: 162.159.192-195.0/24 and 188.114.96-99.0/24).
+ */
+object Scanner {
+    data class Hit(val host: String, val port: Int, val sni: String, val ms: Long)
+
+    val MASQUE_PORTS = listOf(443, 500, 1701, 4500, 4443, 8443, 8095)
+    private val WG_PORTS = listOf(2408, 500, 1701, 4500, 878, 894, 908, 2371, 4233, 8854)
+
+    private fun budget(intensity: String, fast: Int, balanced: Int, deep: Int) =
+        when (intensity) { "fast" -> fast; "deep" -> deep; else -> balanced }
+
+    /** HTTP/2 candidates: known gateways first, then random addresses of both /24s (and their IPv6 /48s). */
+    fun h2Candidates(intensity: String, ipVersion: String, rnd: Random = Random.Default): List<Pair<String, Int>> {
+        val n = budget(intensity, 24, 64, 128)
+        val out = LinkedHashSet<Pair<String, Int>>()
+        val v4 = ipVersion != "v6"; val v6 = ipVersion != "v4"
+        if (v4) listOf("162.159.199.2", "162.159.198.2", "162.159.199.1").forEach { out += it to 443 }
+        if (v6) listOf("2606:4700:103::2", "2606:4700:104::2").forEach { out += it to 443 }
+        if (intensity == "deep") {
+            for (p in MASQUE_PORTS.drop(1)) {
+                if (v4) { out += "162.159.199.2" to p; out += "162.159.198.2" to p }
+                if (v6) out += "2606:4700:103::2" to p
+            }
+        }
+        var guard = 0
+        while (out.size < n && guard++ < n * 20) {
+            if (v4 && (!v6 || rnd.nextInt(4) != 0)) {
+                val net = if (rnd.nextBoolean()) "162.159.199" else "162.159.198"
+                out += "$net.${rnd.nextInt(2, 255)}" to 443
+            } else if (v6) {
+                out += "2606:4700:${if (rnd.nextBoolean()) "103" else "104"}::${Integer.toHexString(rnd.nextInt(2, 0xffff))}" to 443
+            }
+        }
+        return out.toList()
+    }
+
+    /** HTTP/3 (QUIC) answers only on four IPv4 / two IPv6 addresses, on any of the MASQUE ports. */
+    fun h3Candidates(intensity: String, ipVersion: String): List<Pair<String, Int>> {
+        val n = budget(intensity, 4, 10, 28)
+        val hosts = buildList {
+            if (ipVersion != "v6") addAll(listOf("162.159.198.1", "162.159.199.2", "162.159.198.2", "162.159.199.1"))
+            if (ipVersion != "v4") addAll(listOf("2606:4700:103::1", "2606:4700:103::2"))
+        }
+        return MASQUE_PORTS.flatMap { p -> hosts.map { it to p } }.take(n)
+    }
+
+    /** WireGuard endpoints: random addresses of WARP's WireGuard pools on its UDP ports. */
+    fun wgCandidates(intensity: String, rnd: Random = Random.Default): List<Pair<String, Int>> {
+        val n = budget(intensity, 4, 8, 16)
+        val pools = listOf("162.159.192", "162.159.193", "162.159.195", "188.114.96", "188.114.97", "188.114.98", "188.114.99")
+        val out = LinkedHashSet<Pair<String, Int>>()
+        out += "engage.cloudflareclient.com" to 2408
+        var guard = 0
+        while (out.size < n && guard++ < n * 20) out += "${pools[rnd.nextInt(pools.size)]}.${rnd.nextInt(1, 255)}" to WG_PORTS[rnd.nextInt(WG_PORTS.size)]
+        return out.toList()
+    }
+
+    /**
+     * TLS probe with the given server name: succeeds when the endpoint shows the WARP key that usque pins.
+     * Returns the time to the server's certificate, or null. [keyMismatch] is called when the handshake got through
+     * but the endpoint showed another key.
+     */
+    fun probeTls(host: String, port: Int, sni: String, pinned: PublicKey?, timeoutMs: Int, keyMismatch: () -> Unit = {}): Long? {
+        val start = System.nanoTime()
+        var seen: PublicKey? = null
+        var seenAt = 0L
+        val tm = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                seen = chain?.firstOrNull()?.publicKey
+                seenAt = System.nanoTime()
+            }
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        }
+        val raw = Socket()
+        try {
+            raw.soTimeout = timeoutMs
+            raw.connect(InetSocketAddress(host, port), timeoutMs)
+            val ctx = SSLContext.getInstance("TLS").apply { init(null, arrayOf(tm), null) }
+            val s = ctx.socketFactory.createSocket(raw, sni.ifBlank { host }, port, true) as SSLSocket
+            s.soTimeout = timeoutMs
+            val params = s.sslParameters
+            if (sni.isNotBlank()) params.serverNames = listOf(SNIHostName(sni))
+            runCatching { params.applicationProtocols = arrayOf("h2") }
+            s.sslParameters = params
+            runCatching { s.startHandshake() }
+            runCatching { s.close() }
+        } catch (_: Exception) {
+        } finally {
+            runCatching { raw.close() }
+        }
+        val key = seen ?: return null
+        if (pinned != null && !key.encoded.contentEquals(pinned.encoded)) { keyMismatch(); return null }
+        return (seenAt - start) / 1_000_000
+    }
+
+    /**
+     * Probes [cands] with each server name in turn until some answer; returns the answering endpoints fastest
+     * first (at most [want]). Stops early 1.5 s after the first answer once [want] were found.
+     */
+    fun scanH2(
+        cands: List<Pair<String, Int>>, snis: List<String>, pinned: PublicKey?, want: Int,
+        alive: () -> Boolean, onProgress: (String) -> Unit, keyMismatch: () -> Unit,
+    ): List<Hit> {
+        val pool = Executors.newFixedThreadPool(16)
+        try {
+            for (sni in snis.ifEmpty { listOf("") }) {
+                if (!alive()) return emptyList()
+                onProgress(sni)
+                val cs = ExecutorCompletionService<Hit?>(pool)
+                val futures = cands.map { (h, p) -> cs.submit { probeTls(h, p, sni, pinned, 2500, keyMismatch)?.let { Hit(h, p, sni, it) } } }
+                val hits = mutableListOf<Hit>()
+                var firstAt = 0L
+                for (i in futures.indices) {
+                    if (!alive()) break
+                    val f = cs.poll(3000, TimeUnit.MILLISECONDS) ?: break
+                    f.get()?.let { hit -> hits += hit; if (firstAt == 0L) firstAt = System.currentTimeMillis() }
+                    if (hits.size >= want && System.currentTimeMillis() - firstAt > 1500) break
+                }
+                futures.forEach { it.cancel(true) }
+                if (hits.isNotEmpty()) return hits.sortedBy { it.ms }.take(want)
+            }
+            return emptyList()
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+}

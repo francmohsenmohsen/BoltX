@@ -4,4 +4,6 @@
     <string name="vpn_connecting">Connecting…</string>
     <string name="vpn_connected">Connected with %1$s</string>
     <string name="vpn_disconnect">Disconnect</string>
+    <string name="warp_registering">Creating a WARP account…</string>
+    <string name="warp_scanning">Scanning endpoints with SNI %1$s</string>
 </resources>
