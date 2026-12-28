@@ -94,7 +94,7 @@ fun XrayScreen(state: AppState) {
                 T(toast.orEmpty(), color = BX.TurquoiseSoft, size = 12.sp)
             }
             RoundIconButton(Icons.Rounded.Sort, s("sort")) { state.sortByPing() }
-            RoundIconButton(Icons.Rounded.NetworkCheck, s("ping_all")) { state.mockPingAll() }
+            RoundIconButton(Icons.Rounded.NetworkCheck, s("ping_all")) { state.pingAll() }
             RoundIconButton(Icons.Rounded.Add, s("import_clip")) {
                 val text = clipboard.getText()?.text.orEmpty()
                 val n = state.addServers(XrayLinkParser.parseAny(text))
@@ -113,7 +113,7 @@ fun XrayScreen(state: AppState) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(shown, key = { it.id }) { srv ->
-                    ServerRow(srv, srv.id == state.selectedServerId) { state.selectedServerId = srv.id }
+                    ServerRow(srv, srv.id == state.selectedServerId) { state.selectServer(srv.id) }
                 }
             }
         }

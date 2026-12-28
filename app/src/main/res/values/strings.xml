@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">BoltX</string>
+    <string name="vpn_channel">وضعیت VPN</string>
+    <string name="vpn_connecting">در حال اتصال…</string>
+    <string name="vpn_connected">متصل با %1$s</string>
+    <string name="vpn_disconnect">قطع اتصال</string>
 </resources>

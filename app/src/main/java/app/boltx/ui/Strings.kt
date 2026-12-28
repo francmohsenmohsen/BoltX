@@ -55,6 +55,9 @@ object S {
         "reset_defaults" to ("بازگشت به پیش‌فرض" to "Reset to defaults"),
         "close" to ("بستن" to "Close"),
         "add" to ("افزودن" to "Add"),
+        "soon" to ("به‌زودی" to "Coming soon"),
+        "ready" to ("آماده" to "Ready"),
+        "need_vpn_perm" to ("اجازه VPN داده نشد" to "VPN permission was not granted"),
         "mock_note" to ("نسخه نمایشی رابط کاربری" to "UI preview build"),
     )
 

@@ -62,8 +62,9 @@ fun HomeScreen(state: AppState, onOpenProtocols: () -> Unit, onPickCountry: () -
     val fa = LocalLang.current == Lang.FA
     val frozen = LocalFrozenTime.current != null
 
-    // Mock connect flow + live stats (replaced by real core callbacks in step 2).
+    // Demo connect flow + stats, only when no real engine is attached (screenshot tests).
     LaunchedEffect(state.conn) {
+        if (state.engine != null) return@LaunchedEffect
         if (state.conn == ConnState.Connecting && !frozen) {
             delay(1400); state.conn = ConnState.Connected
         }
@@ -97,14 +98,15 @@ fun HomeScreen(state: AppState, onOpenProtocols: () -> Unit, onPickCountry: () -
         LivingOrb(
             state = state.conn,
             orbSize = 210.dp,
-            onClick = {
-                state.conn = if (state.conn == ConnState.Idle) ConnState.Connecting else ConnState.Idle
-                if (state.conn == ConnState.Idle) { state.livePing = 0; state.speedHistory.clear() }
-            },
+            onClick = { state.toggleConnection() },
         )
 
-        AnimatedVisibility(state.conn == ConnState.Idle, enter = fadeIn(), exit = fadeOut()) {
+        val notice = state.notice
+        AnimatedVisibility(state.conn == ConnState.Idle && notice == null, enter = fadeIn(), exit = fadeOut()) {
             T(s("tap_connect"), color = BX.Muted, size = 13.sp)
+        }
+        AnimatedVisibility(notice != null && state.conn != ConnState.Connected, enter = fadeIn(), exit = fadeOut()) {
+            T(notice.orEmpty(), color = BX.TurquoiseSoft, size = 13.sp, align = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 3)
         }
 
         Spacer(Modifier.weight(0.4f))
@@ -148,15 +150,20 @@ private fun ConnectedCard(state: AppState, fa: Boolean) {
     Glass(Modifier.fillMaxWidth(), glow = true) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                RoundFlag(state.exitCountry, 34.dp)
+                RoundFlag(state.shownCountry, 34.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    T(Countries.name(state.exitCountry, fa), size = 15.sp, weight = FontWeight.Medium)
-                    T(state.mockExitIp, color = BX.Muted, size = 12.sp)
+                    T(Countries.name(state.shownCountry, fa), size = 15.sp, weight = FontWeight.Medium)
+                    val via = if (state.connectedVia == "warp") (if (fa) " · از راه وارپ" else " · via WARP") else ""
+                    T("\u200E" + (state.exitIp ?: "…") + via, color = BX.Muted, size = 12.sp)
                 }
-                SignalBars(state.livePing)
-                Spacer(Modifier.width(6.dp))
-                T("\u200E${state.livePing} ms", color = BX.Turquoise, size = 14.sp, weight = FontWeight.SemiBold)
+                if (state.livePing > 0) {
+                    SignalBars(state.livePing)
+                    Spacer(Modifier.width(6.dp))
+                    T("\u200E${state.livePing} ms", color = BX.Turquoise, size = 14.sp, weight = FontWeight.SemiBold)
+                } else {
+                    T("— ms", color = BX.Faint, size = 14.sp)
+                }
             }
             Spacer(Modifier.height(10.dp))
             SpeedLine(state.speedHistory)

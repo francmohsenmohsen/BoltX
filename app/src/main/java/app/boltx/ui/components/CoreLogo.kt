@@ -60,7 +60,7 @@ object CoreLogos {
         "wireguard" to LogoSpec(R.drawable.logo_wireguard, listOf(c(0xFF871719), c(0xFF871719)), zoom = 1.5f, accent = c(0xFFD6363B)),
         "proton" to LogoSpec(R.drawable.logo_proton, listOf(Color.White, Color.White), zoom = 1.5f, accent = c(0xFF8A6CFF)),
         "windscribe" to LogoSpec(R.drawable.logo_windscribe, listOf(Color.Transparent, Color.Transparent), accent = c(0xFFB8C2CC)),
-        "mozilla" to LogoSpec(R.drawable.logo_mozilla, listOf(Color.Black, Color.Black), zoom = 1.5f, accent = c(0xFFA77BFF)),
+        "mozilla" to LogoSpec(R.drawable.logo_fox, listOf(c(0xFF1A2236), c(0xFF0D1220)), inset = 0.12f, accent = c(0xFFFF8A1F)), // FoxVPN
         "geph" to LogoSpec(R.drawable.logo_geph, listOf(Color.Transparent, Color.Transparent), accent = c(0xFF6AC6C7)),
         "openrung" to LogoSpec(R.drawable.logo_openrung, listOf(Color.Transparent, Color.Transparent), accent = c(0xFF66F68D)),
         "urnetwork" to LogoSpec(R.drawable.logo_urnetwork, listOf(c(0xFF101010), c(0xFF101010)), zoom = 1.5f, accent = c(0xFFED8FFF)),
@@ -70,7 +70,6 @@ object CoreLogos {
         "vpngate" to LogoSpec(null, listOf(c(0xFF2E9B5F), c(0xFF1B6B40)), accent = c(0xFF3DBE76)),
         "singbox" to LogoSpec(R.drawable.logo_singbox, listOf(c(0xFFECEFF1), c(0xFFECEFF1)), zoom = 1.5f, accent = c(0xFFA9B8C2)),
         "dnstt" to LogoSpec(null, listOf(c(0xFF3B4D6B), c(0xFF222E44)), accent = c(0xFF7D96C4)),
-        "naive" to LogoSpec(R.drawable.logo_naive, listOf(c(0xFFE91E63), c(0xFFE91E63)), zoom = 1.5f, accent = c(0xFFE91E63)),
     )
 
     fun spec(id: String): LogoSpec = specs[id] ?: LogoSpec(null, listOf(BX.Midnight2, BX.Midnight))

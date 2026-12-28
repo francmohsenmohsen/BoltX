@@ -108,7 +108,7 @@ fun BoltXApp(state: AppState, startTab: Tab = Tab.Home, settingsAdvancedOpen: Bo
             }
             AnimatedVisibility(tab == Tab.Home, enter = fadeIn(tween(500)), exit = fadeOut(tween(400))) {
                 FlagBackground(
-                    code = state.exitCountry,
+                    code = state.shownCountry,
                     connected = state.conn == ConnState.Connected,
                     enabled = state.flagBackground,
                     time = time,
@@ -131,7 +131,7 @@ fun BoltXApp(state: AppState, startTab: Tab = Tab.Home, settingsAdvancedOpen: Bo
                         Tab.Protocols -> ProtocolsScreen(state) { id ->
                             state.selectCore(id)
                             tab = Tab.Home
-                            if (state.conn == ConnState.Idle) state.conn = ConnState.Connecting
+                            if (state.conn == ConnState.Idle) state.toggleConnection()
                         }
                         Tab.Xray -> XrayScreen(state)
                         Tab.Settings -> SettingsScreen(state, onPickCountry = { picker = true }, initiallyAdvanced = settingsAdvancedOpen)

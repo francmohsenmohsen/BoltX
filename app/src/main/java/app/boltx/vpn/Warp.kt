@@ -1,0 +1,149 @@
+package app.boltx.vpn
+
+import org.json.JSONObject
+import java.math.BigInteger
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+/**
+ * Free Cloudflare WARP device registration (the same public endpoint the 1.1.1.1 app uses for a free account)
+ * and a pure-Kotlin X25519 for the WireGuard key pair (minSdk 24 has no X25519 in the platform).
+ */
+object Warp {
+    private const val API = "https://api.cloudflareclient.com/v0a2158/reg"
+
+    fun register(): WarpProfile {
+        val priv = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        clamp(priv)
+        val pub = X25519.publicKey(priv)
+        val tos = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
+        val body = JSONObject()
+            .put("key", B64.encode(pub)).put("install_id", "").put("fcm_token", "")
+            .put("tos", tos).put("model", "PC").put("serial_number", "").put("locale", "en_US")
+        val c = URL(API).openConnection() as HttpURLConnection
+        c.requestMethod = "POST"
+        c.connectTimeout = 15000; c.readTimeout = 15000
+        c.doOutput = true
+        c.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        c.setRequestProperty("User-Agent", "okhttp/3.12.1")
+        c.setRequestProperty("CF-Client-Version", "a-6.11-2223")
+        c.outputStream.use { it.write(body.toString().toByteArray()) }
+        val code = c.responseCode
+        val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+        c.disconnect()
+        if (code !in 200..299) throw IllegalStateException("WARP registration HTTP $code")
+        return parse(text, B64.encode(priv))
+    }
+
+    fun parse(json: String, privateKeyB64: String): WarpProfile {
+        val cfg = JSONObject(json).getJSONObject("config")
+        val peer = cfg.getJSONArray("peers").getJSONObject(0)
+        val addrs = cfg.getJSONObject("interface").getJSONObject("addresses")
+        val reserved = B64.decode(cfg.optString("client_id")).take(3).map { it.toInt() and 0xFF }
+        return WarpProfile(
+            privateKey = privateKeyB64,
+            peerPublicKey = peer.getString("public_key"),
+            addressV4 = addrs.getString("v4"),
+            addressV6 = addrs.optString("v6").ifBlank { null },
+            reserved = if (reserved.size == 3) reserved else listOf(0, 0, 0),
+        )
+    }
+
+    fun toJson(w: WarpProfile): String = JSONObject()
+        .put("priv", w.privateKey).put("peer", w.peerPublicKey).put("v4", w.addressV4).put("v6", w.addressV6 ?: "")
+        .put("reserved", org.json.JSONArray(w.reserved)).toString()
+
+    fun fromJson(s: String): WarpProfile? = runCatching {
+        val o = JSONObject(s)
+        val r = o.getJSONArray("reserved")
+        WarpProfile(o.getString("priv"), o.getString("peer"), o.getString("v4"), o.optString("v6").ifBlank { null }, List(r.length()) { r.getInt(it) })
+    }.getOrNull()
+
+    private fun clamp(k: ByteArray) {
+        k[0] = (k[0].toInt() and 248).toByte()
+        k[31] = ((k[31].toInt() and 127) or 64).toByte()
+    }
+}
+
+/** RFC 7748 X25519 (Montgomery ladder over BigInteger; only used once per registration). */
+object X25519 {
+    private val P = BigInteger.ONE.shiftLeft(255).subtract(BigInteger.valueOf(19))
+    private val A24 = BigInteger.valueOf(121665)
+
+    fun publicKey(priv: ByteArray): ByteArray = scalarMult(priv, ByteArray(32).also { it[0] = 9 })
+
+    fun scalarMult(scalar: ByteArray, u: ByteArray): ByteArray {
+        val k = scalar.copyOf()
+        k[0] = (k[0].toInt() and 248).toByte()
+        k[31] = ((k[31].toInt() and 127) or 64).toByte()
+        val uc = u.copyOf().also { it[31] = (it[31].toInt() and 127).toByte() }
+        val x1 = le(uc)
+        var x2 = BigInteger.ONE; var z2 = BigInteger.ZERO
+        var x3 = x1; var z3 = BigInteger.ONE
+        var swap = 0
+        for (t in 254 downTo 0) {
+            val kt = (k[t ushr 3].toInt() ushr (t and 7)) and 1
+            swap = swap xor kt
+            if (swap == 1) { val a = x2; x2 = x3; x3 = a; val b = z2; z2 = z3; z3 = b }
+            swap = kt
+            val a = x2.add(z2).mod(P); val aa = a.multiply(a).mod(P)
+            val b = x2.subtract(z2).mod(P); val bb = b.multiply(b).mod(P)
+            val e = aa.subtract(bb).mod(P)
+            val c = x3.add(z3).mod(P); val d = x3.subtract(z3).mod(P)
+            val da = d.multiply(a).mod(P); val cb = c.multiply(b).mod(P)
+            x3 = da.add(cb).pow(2).mod(P)
+            z3 = x1.multiply(da.subtract(cb).pow(2)).mod(P)
+            x2 = aa.multiply(bb).mod(P)
+            z2 = e.multiply(aa.add(A24.multiply(e))).mod(P)
+        }
+        if (swap == 1) { val a = x2; x2 = x3; x3 = a; val b = z2; z2 = z3; z3 = b }
+        val r = x2.multiply(z2.modPow(P.subtract(BigInteger.valueOf(2)), P)).mod(P)
+        return toLe(r)
+    }
+
+    private fun le(b: ByteArray): BigInteger = BigInteger(1, b.reversedArray())
+
+    private fun toLe(v: BigInteger): ByteArray {
+        val be = v.toByteArray()
+        val out = ByteArray(32)
+        for (i in 0 until minOf(32, be.size)) out[i] = be[be.size - 1 - i]
+        return out
+    }
+}
+
+/** Minimal standard Base64 (works on API 24 and in JVM tests). */
+object B64 {
+    private const val A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+    fun encode(b: ByteArray): String {
+        val sb = StringBuilder()
+        var i = 0
+        while (i < b.size) {
+            val n = ((b[i].toInt() and 0xFF) shl 16) or
+                ((if (i + 1 < b.size) b[i + 1].toInt() and 0xFF else 0) shl 8) or
+                (if (i + 2 < b.size) b[i + 2].toInt() and 0xFF else 0)
+            sb.append(A[(n shr 18) and 63]).append(A[(n shr 12) and 63])
+            sb.append(if (i + 1 < b.size) A[(n shr 6) and 63] else '=')
+            sb.append(if (i + 2 < b.size) A[n and 63] else '=')
+            i += 3
+        }
+        return sb.toString()
+    }
+
+    fun decode(s: String): ByteArray {
+        val clean = s.trim().replace('-', '+').replace('_', '/').trimEnd('=')
+        val out = java.io.ByteArrayOutputStream()
+        var buf = 0; var bits = 0
+        for (ch in clean) {
+            val v = A.indexOf(ch); if (v < 0) continue
+            buf = (buf shl 6) or v; bits += 6
+            if (bits >= 8) { bits -= 8; out.write((buf shr bits) and 0xFF) }
+        }
+        return out.toByteArray()
+    }
+}

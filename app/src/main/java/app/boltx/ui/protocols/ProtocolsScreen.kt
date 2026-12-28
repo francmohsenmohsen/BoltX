@@ -116,18 +116,24 @@ fun ProtocolsScreen(state: AppState, onConnectWith: (String) -> Unit) {
                         }
                         Spacer(Modifier.height(6.dp))
                         T(if (fa) core.nameFa else core.nameEn, size = 18.sp, weight = FontWeight.Bold)
-                        T(core.mockPing?.let { "\u200E$it ms" } ?: "—", color = BX.Muted, size = 13.sp)
+                        val ping = livePingFor(state, core)
+                        T(
+                            if (!core.attached) s("soon") else ping?.let { "\u200E$it ms" } ?: s("ready"),
+                            color = if (core.attached) BX.Muted else BX.Faint, size = 13.sp,
+                        )
                         Spacer(Modifier.height(10.dp))
-                        val btnColor by animateColorAsState(if (selected) accent else accent.copy(alpha = 0.25f), label = "btn")
-                        val onBtn = if (accent.luminance() > 0.45f) BX.Midnight else Color.White
+                        val btnColor by animateColorAsState(
+                            if (!core.attached) Color.White.copy(alpha = 0.08f) else if (selected) accent else accent.copy(alpha = 0.25f), label = "btn",
+                        )
+                        val onBtn = if (!core.attached) BX.Faint else if (accent.luminance() > 0.45f) BX.Midnight else Color.White
                         Box(
                             Modifier
                                 .clip(CircleShape)
                                 .background(btnColor)
-                                .pressable { onConnectWith(core.id) }
+                                .pressable { if (core.attached) onConnectWith(core.id) }
                                 .padding(horizontal = 18.dp, vertical = 9.dp),
                         ) {
-                            T(s("connect_with"), color = onBtn, size = 13.sp, weight = FontWeight.Bold)
+                            T(if (core.attached) s("connect_with") else s("soon"), color = onBtn, size = 13.sp, weight = FontWeight.Bold)
                         }
                     }
                     Box(Modifier.align(Alignment.TopEnd).padding(10.dp)) {
@@ -157,9 +163,16 @@ fun ProtocolsScreen(state: AppState, onConnectWith: (String) -> Unit) {
                         T(s("selected"), color = BX.Turquoise, size = 11.sp)
                         Spacer(Modifier.width(10.dp))
                     }
-                    SignalBars(core.mockPing)
-                    Spacer(Modifier.width(6.dp))
-                    T(core.mockPing?.toString() ?: "—", color = if (core.mockPing != null) BX.Turquoise else BX.Faint, size = 13.sp, modifier = Modifier.width(30.dp))
+                    val ping = livePingFor(state, core)
+                    when {
+                        !core.attached -> T(s("soon"), color = BX.Faint, size = 11.sp)
+                        ping != null -> {
+                            SignalBars(ping)
+                            Spacer(Modifier.width(6.dp))
+                            T(ping.toString(), color = BX.Turquoise, size = 13.sp, modifier = Modifier.width(30.dp))
+                        }
+                        else -> T(s("ready"), color = BX.TurquoiseSoft, size = 11.sp)
+                    }
                 }
             }
         }
@@ -167,3 +180,8 @@ fun ProtocolsScreen(state: AppState, onConnectWith: (String) -> Unit) {
 }
 
 private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+
+/** Real latency of the core that is connected right now (null for every other core). */
+private fun livePingFor(state: AppState, core: Core): Int? =
+    if (state.conn == app.boltx.data.ConnState.Connected && state.livePing > 0 &&
+        (core.id == state.connectedCore || core.id == state.launchedCore)) state.livePing else null

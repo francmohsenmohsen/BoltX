@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FoxVPN core mark: original BoltX drawing (GPL-3.0), not a third-party logo. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FF8A1F" android:pathData="M3,2.6 L9.2,7.6 L14.8,7.6 L21,2.6 L20.2,12 C19.4,17.2 15.4,21.2 12,21.2 C8.6,21.2 4.6,17.2 3.8,12 Z" />
+    <path android:fillColor="#8A3300" android:pathData="M4.9,5.2 L8.4,8.1 L5.4,10.2 Z M19.1,5.2 L15.6,8.1 L18.6,10.2 Z" />
+    <path android:fillColor="#FFF4E6" android:pathData="M4.3,12.6 C7,12.4 10,14.4 12,17.2 C14,14.4 17,12.4 19.7,12.6 C18.8,17.2 15.2,21.2 12,21.2 C8.8,21.2 5.2,17.2 4.3,12.6 Z" />
+    <path android:fillColor="#1B1B1B" android:pathData="M9,11.1 m-1,0 a1,1 0,1 0,2 0 a1,1 0,1 0,-2 0 M15,11.1 m-1,0 a1,1 0,1 0,2 0 a1,1 0,1 0,-2 0 M10.7,19 L13.3,19 L12,20.6 Z" />
+</vector>

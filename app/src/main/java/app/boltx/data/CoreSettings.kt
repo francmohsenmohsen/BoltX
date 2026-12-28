@@ -37,7 +37,7 @@ data class Field(
     val showIf: Pair<String, Set<String>>? = null, // visible only when another field has one of these values
 )
 
-/** Per-core settings schema with Iran-tuned defaults. UI + persistence only; cores are still mocked in 0.1. */
+/** Per-core settings schema with Iran-tuned defaults. Read by vpn/Plan.kt for attached cores (Xray, WARP); UI + persistence only for the rest. */
 object CoreSettingsSchema {
     val countries = listOf("auto", "de", "nl", "fi", "se", "gb", "fr", "us", "ca", "tr", "jp", "sg")
 
@@ -169,9 +169,19 @@ object CoreSettingsSchema {
         ),
     )
 
-    fun fields(coreId: String): List<Field> = when (coreId) {
+    /** Per-core «fallback via WARP»: on a direct-connect timeout, retry with this core dialed through WARP. */
+    private val warpFallback = Field(
+        "warpFallback", FieldKind.Toggle, L("پشتیبان از راه وارپ", "Fallback via WARP"),
+        L("اگر اتصال مستقیم در مهلت وصل نشد، خودکار از داخل وارپ دوباره امتحان می‌شود", "If the direct connection times out, retry automatically chained through WARP"),
+        "false",
+    )
+
+    fun fields(coreId: String): List<Field> =
+        baseFields(coreId) + if (coreId == "auto" || coreId == "warp") emptyList() else listOf(warpFallback)
+
+    private fun baseFields(coreId: String): List<Field> = when (coreId) {
         "auto" -> autoOrder
-        "xray", "singbox", "naive" -> tls
+        "xray", "singbox" -> tls
         "warp", "masque", "amneziawg", "wireguard", "proton", "mozilla" -> wg(coreId)
         "psiphon", "khorshid" -> psiphonLike(coreId)
         "tor" -> tor

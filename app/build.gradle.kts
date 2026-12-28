@@ -68,7 +68,13 @@ android {
         buildConfig = true
     }
     testOptions { unitTests { isIncludeAndroidResources = true } }
-    packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
+    packaging {
+        resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+        // Go/JNI libs must stay uncompressed-extractable for older devices.
+        jniLibs { useLegacyPackaging = true }
+    }
+    // Xray AAR ships geo files; only geoip.dat + geosite.dat are used (Iran bypass rules).
+    androidResources { ignoreAssetsPattern = "!geoip-only-cn-private.dat" }
 }
 
 dependencies {
@@ -80,6 +86,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
+    // Xray core (patterniha/AndroidLibXrayLite, MPL-2.0 wrapper of Xray-core MPL-2.0); fetched by scripts/fetch-natives.sh.
+    implementation(files("libs/libv2ray.aar"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.foundation:foundation")
@@ -90,6 +98,7 @@ dependencies {
 
     testImplementation(bom)
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.compose.ui:ui-test-junit4")
     testImplementation("androidx.test:core:1.6.1")

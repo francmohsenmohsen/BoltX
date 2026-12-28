@@ -50,7 +50,7 @@ class ScreenshotTest {
 
     @Test fun homeIdle() = shot("home", Tab.Home)
     @Test fun homeConnected() = shot("home-connected", Tab.Home) {
-        conn = ConnState.Connected; livePing = 96
+        conn = ConnState.Connected; livePing = 96; exitIp = "185.220.101.42"
         speedHistory.addAll(List(32) { i -> 0.4f + 0.3f * kotlin.math.sin(i * 0.6f) + if (i > 22) 0.2f else 0f })
     }
     @Test fun protocols() = shot("protocols", Tab.Protocols)
@@ -87,5 +87,5 @@ class ScreenshotTest {
         rule.onRoot().captureRoboImage("build/outputs/roborazzi/boltx-logos.png")
     }
 
-    @Test fun homeEnglish() = shot("home-en", Tab.Home, Lang.EN) { conn = ConnState.Connected; livePing = 84 }
+    @Test fun homeEnglish() = shot("home-en", Tab.Home, Lang.EN) { conn = ConnState.Connected; livePing = 84; exitIp = "185.220.101.42" }
 }
