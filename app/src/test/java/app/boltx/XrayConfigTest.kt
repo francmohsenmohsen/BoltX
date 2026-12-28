@@ -1,6 +1,7 @@
 package app.boltx
 
 import app.boltx.vpn.B64
+import app.boltx.vpn.Dialer
 import app.boltx.vpn.WarpProfile
 import app.boltx.vpn.X25519
 import app.boltx.vpn.XrayConfig
@@ -59,12 +60,45 @@ class XrayConfigTest {
 
     @Test fun warpAndFallbackChain() {
         val w = WarpProfile("cHJpdg==", "bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=", "172.16.0.2", "2606:4700::1", listOf(1, 2, 3))
-        val warp = JSONObject(XrayConfig.forWarp(w, true))
+        val warp = JSONObject(XrayConfig.forWarp(w, t))
         assertEquals("wireguard", warp.getJSONArray("outbounds").getJSONObject(0).getString("protocol"))
         val link = "vless://11111111-2222-3333-4444-555555555555@1.2.3.4:443?type=ws&security=tls#x"
-        val chained = JSONObject(XrayConfig.forLink(link, t, warpFallback = w))
+        val chained = JSONObject(XrayConfig.forLink(link, t, Dialer.Wg(w)))
         val sock = chained.getJSONArray("outbounds").getJSONObject(0).getJSONObject("streamSettings").getJSONObject("sockopt")
         assertEquals("warp", sock.getString("dialerProxy"))
         assertNotNull(XrayConfig.forPing(link, t))
+    }
+
+    @Test fun masqueUpstreamRoutesDnsAndIran() {
+        val cfg = JSONObject(XrayConfig.forSocksUpstream(10809, t.copy(blockAds = true, directList = listOf("example.ir", "10.0.0.0/8"))))
+        val proxy = cfg.getJSONArray("outbounds").getJSONObject(0)
+        assertEquals("socks", proxy.getString("protocol"))
+        assertEquals(10809, proxy.getJSONObject("settings").getJSONArray("servers").getJSONObject(0).getInt("port"))
+        val rules = cfg.getJSONObject("routing").getJSONArray("rules").toString()
+        assertTrue(rules.contains("dns-out")); assertTrue(rules.contains("geosite:category-ads-all")); assertTrue(rules.contains("geoip:ir"))
+        assertTrue(rules.contains("10.0.0.0/8")); assertTrue(rules.contains("example.ir"))
+        assertEquals("https://1.1.1.1/dns-query", cfg.getJSONObject("dns").getJSONArray("servers").getString(0))
+    }
+
+    @Test fun overridesAndInbounds() {
+        val link = "vless://11111111-2222-3333-4444-555555555555@1.2.3.4:443?type=ws&security=tls&sni=a.com&fp=firefox&alpn=http/1.1#x"
+        val tt = t.copy(sniOverride = "b.com", fpForce = true, fingerprint = "safari", alpn = "h2", mux = true, muxConcurrency = 4, httpPort = 10811, allowLan = true, socksPort = 2080)
+        val cfg = JSONObject(XrayConfig.forLink(link, tt))
+        val tls = cfg.getJSONArray("outbounds").getJSONObject(0).getJSONObject("streamSettings").getJSONObject("tlsSettings")
+        assertEquals("b.com", tls.getString("serverName")); assertEquals("safari", tls.getString("fingerprint"))
+        assertEquals("h2", tls.getJSONArray("alpn").getString(0))
+        assertEquals(4, cfg.getJSONArray("outbounds").getJSONObject(0).getJSONObject("mux").getInt("concurrency"))
+        val inb = cfg.getJSONArray("inbounds")
+        assertEquals(2, inb.length()); assertEquals(2080, inb.getJSONObject(0).getInt("port")); assertEquals("0.0.0.0", inb.getJSONObject(0).getString("listen"))
+        assertEquals(10811, inb.getJSONObject(1).getInt("port"))
+    }
+
+    @Test fun warpInsideXray() {
+        val w = WarpProfile("cHJpdg==", "bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=", "172.16.0.2", null, listOf(1, 2, 3))
+        val link = "vless://11111111-2222-3333-4444-555555555555@1.2.3.4:443?type=ws&security=tls#x"
+        val cfg = JSONObject(XrayConfig.forWarp(w, t, chainLink = link))
+        val outs = cfg.getJSONArray("outbounds")
+        assertEquals("chain", outs.getJSONObject(0).getJSONObject("streamSettings").getJSONObject("sockopt").getString("dialerProxy"))
+        assertEquals("chain", outs.getJSONObject(1).getString("tag"))
     }
 }

@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -73,7 +75,7 @@ fun ProtocolsScreen(state: AppState, onConnectWith: (String) -> Unit) {
             state = pager,
             contentPadding = PaddingValues(horizontal = 88.dp),
             pageSpacing = 0.dp,
-            modifier = Modifier.fillMaxWidth().height(268.dp),
+            modifier = Modifier.fillMaxWidth().height(282.dp),
         ) { page ->
             val off = ((pager.currentPage - page) + pager.currentPageOffsetFraction)
             val a = off.absoluteValue.coerceIn(0f, 1f)
@@ -92,52 +94,59 @@ fun ProtocolsScreen(state: AppState, onConnectWith: (String) -> Unit) {
                 contentAlignment = Alignment.Center,
             ) {
                 val accent = CoreLogos.spec(core.id).accent
-                Glass(Modifier.fillMaxWidth().height(250.dp), RoundedCornerShape(26.dp), glow = selected, tint = accent) {
+                Glass(Modifier.fillMaxWidth().height(268.dp), RoundedCornerShape(26.dp), glow = selected, tint = accent) {
                     // Brand-tinted wash at the top of the card.
                     Box(
                         Modifier.fillMaxSize().background(
                             Brush.verticalGradient(listOf(accent.copy(alpha = if (selected) 0.20f else 0.10f), Color.Transparent), endY = 420f),
                         ),
                     )
+                    // The logo area takes whatever height is left, so the name, status and button always get their
+                    // full line height (Vazirmatn is tall) and are never squeezed to dots.
                     Column(
-                        Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp),
+                        Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            // Soft halo in the logo's brand colour.
+                        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            val logo = minOf(96.dp, maxHeight * 0.80f)
                             Box(
-                                Modifier.size(124.dp).background(
+                                Modifier.size(logo * 1.25f).background(
                                     Brush.radialGradient(listOf(accent.copy(alpha = if (selected) 0.38f else 0.18f), Color.Transparent)),
                                     CircleShape,
                                 ),
                             )
-                            CoreLogo(core, 100.dp, selected = selected, ring = accent)
+                            CoreLogo(core, logo, selected = selected, ring = accent)
                         }
-                        Spacer(Modifier.height(2.dp))
+                        Spacer(Modifier.height(4.dp))
                         T(if (fa) core.nameFa else core.nameEn, size = 18.sp, weight = FontWeight.Bold)
                         val ping = livePingFor(state, core)
                         T(
                             if (!core.attached) s("soon") else ping?.let { "\u200E$it ms" } ?: s("ready"),
                             color = if (core.attached) BX.Muted else BX.Faint, size = 13.sp,
                         )
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(8.dp))
                         val btnColor by animateColorAsState(
                             if (!core.attached) Color.White.copy(alpha = 0.08f) else if (selected) accent else accent.copy(alpha = 0.25f), label = "btn",
                         )
                         val onBtn = if (!core.attached) BX.Faint else if (accent.luminance() > 0.45f) BX.Midnight else Color.White
                         Box(
                             Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 40.dp)
                                 .clip(CircleShape)
                                 .background(btnColor)
                                 .pressable { if (core.attached) onConnectWith(core.id) }
-                                .padding(horizontal = 18.dp, vertical = 9.dp),
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
                             T(if (core.attached) s("connect_with") else s("soon"), color = onBtn, size = 13.sp, weight = FontWeight.Bold)
                         }
                     }
-                    Box(Modifier.align(Alignment.TopEnd).padding(10.dp)) {
-                        GearButton(30.dp, tint = if (selected) accent else BX.Muted) { state.settingsCoreId = core.id }
+                    // Settings only for cores with a real engine: nothing cosmetic is shown.
+                    if (core.attached) {
+                        Box(Modifier.align(Alignment.TopEnd).padding(10.dp)) {
+                            GearButton(30.dp, tint = if (selected) accent else BX.Muted) { state.settingsCoreId = core.id }
+                        }
                     }
                 }
             }
@@ -154,7 +163,11 @@ fun ProtocolsScreen(state: AppState, onConnectWith: (String) -> Unit) {
                 val idx = cores.indexOf(core)
                 val sel = core.id == state.coreId
                 GlassRow(glow = sel, onClick = { scope.launch { pager.animateScrollToPage(idx) } }) {
-                    GearButton(28.dp, tint = if (sel) BX.TurquoiseSoft else BX.Muted) { state.settingsCoreId = core.id }
+                    if (core.attached) {
+                        GearButton(28.dp, tint = if (sel) BX.TurquoiseSoft else BX.Muted) { state.settingsCoreId = core.id }
+                    } else {
+                        Spacer(Modifier.width(28.dp))
+                    }
                     Spacer(Modifier.width(10.dp))
                     CoreLogo(core, 34.dp, selected = sel)
                     Spacer(Modifier.width(12.dp))

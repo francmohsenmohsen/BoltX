@@ -52,19 +52,19 @@ import androidx.compose.ui.unit.sp
 import app.boltx.BuildConfig
 import app.boltx.R
 import app.boltx.data.AppState
-import app.boltx.data.Countries
+import app.boltx.ui.Platform
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import app.boltx.ui.Lang
 import app.boltx.ui.LocalLang
 import app.boltx.ui.components.BxSwitch
 import app.boltx.ui.components.Glass
-import app.boltx.ui.components.RoundFlag
 import app.boltx.ui.components.pressable
 import app.boltx.ui.s
 import app.boltx.ui.theme.BX
 import app.boltx.ui.theme.T
 
 @Composable
-fun SettingsScreen(state: AppState, onPickCountry: () -> Unit, initiallyAdvanced: Boolean = false) {
+fun SettingsScreen(state: AppState, platform: Platform, onOpenLogs: () -> Unit, initiallyAdvanced: Boolean = false) {
     val fa = LocalLang.current == Lang.FA
     var advanced by rememberSaveable { mutableStateOf(initiallyAdvanced) }
 
@@ -87,11 +87,8 @@ fun SettingsScreen(state: AppState, onPickCountry: () -> Unit, initiallyAdvanced
         }
 
         Group(s("g_connection")) {
-            Item(Icons.Rounded.Public, s("exit_country"), Countries.name(state.exitCountry, fa), onClick = onPickCountry) {
-                RoundFlag(state.exitCountry, 28.dp)
-            }
-            Item(Icons.Rounded.PlayCircle, s("insta_mode")) { BxSwitch(state.instaMode, state::setInsta) }
-            Item(Icons.Rounded.PushPin, s("sticky_ip")) { BxSwitch(state.stickyIp, state::setSticky) }
+            Item(Icons.Rounded.Apps, s("bypass_ir"), s("bypass_ir_sub")) { BxSwitch(state.bypassIran, state::setBypass) }
+            Item(Icons.Rounded.AutoMode, s("smart_auto"), s("smart_auto_sub")) { BxSwitch(state.smartAuto, state::setSmart) }
         }
 
         Group(s("g_look")) {
@@ -111,10 +108,12 @@ fun SettingsScreen(state: AppState, onPickCountry: () -> Unit, initiallyAdvanced
                 }
                 AnimatedVisibility(advanced, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                     Column {
-                        Item(Icons.Rounded.Shield, s("kill_switch")) { BxSwitch(state.killSwitch, state::setKill) }
-                        Item(Icons.Rounded.Apps, s("bypass_ir")) { BxSwitch(state.bypassIran, state::setBypass) }
-                        Item(Icons.Rounded.AutoMode, s("smart_auto"), s("smart_auto_sub")) { BxSwitch(state.smartAuto, state::setSmart) }
-                        Item(Icons.Rounded.Terminal, s("logs"), onClick = {}) {}
+                        Item(Icons.Rounded.Shield, s("kill_switch"), s("kill_switch_sub"), onClick = { platform.openVpnSystemSettings() }) {
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = BX.Muted)
+                        }
+                        Item(Icons.Rounded.Terminal, s("logs"), s("logs_sub"), onClick = onOpenLogs) {
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = BX.Muted)
+                        }
                     }
                 }
             }

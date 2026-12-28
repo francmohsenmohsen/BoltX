@@ -14,7 +14,7 @@ Android Jetpack libraries (AndroidX, Jetpack Compose, Material Icons) are used u
 
 ## VPN engines bundled in the APK
 
-These are not stored in this repository; `scripts/fetch-natives.sh` downloads the pinned versions (verified by SHA-256) at build time.
+These are not stored in this repository; `scripts/fetch-natives.sh` downloads the pinned versions (verified by SHA-256 or pinned to a commit) and builds them at build time.
 
 | Component | Version / pin | Source | License |
 |---|---|---|---|
@@ -22,16 +22,23 @@ These are not stored in this repository; `scripts/fetch-natives.sh` downloads th
 | AndroidLibXrayLite, Patt build (`libv2ray.aar`, gomobile binding of Xray-core) | release `v26.12.27`, sha256 `b3de4fd0ba66d2d4a0cff38cb9cf3e2e4a4bafd372106be0cc04d4bf1b7826b8` | https://github.com/patterniha/AndroidLibXrayLite | LGPL-3.0 (corresponding source: the tagged repo + `libv2ray-sources.jar` on the same release) |
 | geoip.dat / geosite.dat (Iran routing data, shipped inside the AAR) | as bundled in AndroidLibXrayLite v26.12.27 | https://github.com/FDeghy/Iran-v2ray-rules | GPL-3.0 |
 | geoip-only-cn-private.dat (inside the AAR, excluded from the APK) | — | https://github.com/Loyalsoldier/geoip | CC-BY-SA-4.0 |
+| usque (Cloudflare WARP MASQUE / connect-ip client; built from source with Go + NDK as the executable `libusque.so`) | commit `671805cc9fd54748ace416710c886d556fb33bd0` + BoltX patch in `native/usque/` (TLS record fragmentation for HTTP/2, STUN packets before QUIC) | https://github.com/Diniboy1123/usque (uses quic-go MIT, connect-ip-go fork MIT, gVisor Apache-2.0, wireguard-go MIT, cobra Apache-2.0, txthinking/socks5 MIT) | MIT — compatible with GPL-3.0; the patched files are distributed under MIT as well |
+| Lantern core (radiance + lantern-box/sing-box fork, built headless with the `novpn` tag as the executable `libboltxlantern.so` from BoltX's wrapper `native/lantern/main.go`) | getlantern/lantern release `v11.0.1`, commit `00623a7997d0b22aa2a34fb5a8951523eac143c9` (its go.mod pins getlantern/radiance `de2b85ca3838`); two releases before the latest — `v11.0.2-beta.3` / `beta.2` skipped because the user reports the newest build is broken | https://github.com/getlantern/lantern, https://github.com/getlantern/radiance (and their Go dependencies: sing-box fork GPL-3.0-or-later, outline-sdk Apache-2.0, go-libutp MIT, …) | GPL-3.0 — corresponding source: those tagged repos + `native/lantern/` in this repo |
+| zxing-android-embedded + ZXing core (QR scanning) | 4.3.0 / 3.5.3 (Maven Central) | https://github.com/journeyapps/zxing-android-embedded, https://github.com/zxing/zxing | Apache-2.0 |
 | hev-socks5-tunnel (tun2socks, built from source with the NDK as `libhev-socks5-tunnel.so`) | release `2.21.0`, tarball sha256 `c44024187f71ddcda046e719aae4176db53838601c0b76e92457046ef56c59fc` | https://github.com/heiher/hev-socks5-tunnel (bundles lwIP — BSD-3-Clause, libyaml — MIT, hev-task-system — MIT) | MIT |
 
 ### WARP
-BoltX registers a **free** Cloudflare WARP device on the user's phone through Cloudflare's public client API (`api.cloudflareclient.com`), the same way the official 1.1.1.1 app creates a free account, and connects with userspace WireGuard (Xray's WireGuard outbound). No shared, purchased or third-party accounts or keys are bundled. "Cloudflare" and "WARP" are trademarks of Cloudflare, Inc.
+BoltX registers a **free** Cloudflare WARP device on the user's phone through Cloudflare's public client API (`api.cloudflareclient.com`), the same way the official 1.1.1.1 app creates a free account (MASQUE: `usque register`, which also enrolls the device's own P-256 key; WireGuard: its own X25519 key). A WARP+ license key is only used if the user pastes their own. It connects over MASQUE (HTTP/2 or HTTP/3, via usque) or userspace WireGuard (Xray's WireGuard outbound). No shared, purchased or third-party accounts or keys are bundled. "Cloudflare" and "WARP" are trademarks of Cloudflare, Inc.
+
+The default SNI list for MASQUE over HTTP/2 (chatgpt.com, www.chess.com, auth.vercel.com, hcaptcha.com) and the endpoint pools/ports are facts reported publicly (e.g. iprodev/NovraCore docs, Xray-docs WARP page, vernette/warpscout); no code was taken from those projects.
+
+### Lantern
+On first use BoltX's Lantern core creates a **free Lantern user** with Lantern's own backend exactly as the Lantern app does (radiance `NewUser`), and then fetches Lantern's server config through radiance's own domain-fronting. No credentials are bundled or borrowed. Telemetry to Lantern is off unless the user turns it on. "Lantern" is a trademark of Brave New Software Project, Inc.
 
 ### Pinned for later cores (not bundled yet)
 | Core | Pin | Why | License |
 |---|---|---|---|
 | Shir-o-Khorshid | shirokhorshid/shirokhorshid-android release "ShirOKhorshid 2026.12.28", tag `v2026.12.28-9a55795`, commit `9a5579594008912bda7dd36226cdd9700cf0baa1`; tunnel-core `shirokhorshid/psiphon-tunnel-core@2026.12.28` | requested latest release | GPL-3.0 |
-| Lantern | getlantern/lantern release `v11.0.1`, commit `00623a7997d0b22aa2a34fb5a8951523eac143c9` | two releases before the latest (`v11.0.2-beta.3`, `v11.0.2-beta.2` skipped: user reports the newest build is broken) | GPL-3.0 |
 
 ## VPN core logos (Protocols tab, Home core pill)
 

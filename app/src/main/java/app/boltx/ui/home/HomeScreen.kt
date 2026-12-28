@@ -58,7 +58,7 @@ import kotlinx.coroutines.delay
 import kotlin.random.Random
 
 @Composable
-fun HomeScreen(state: AppState, onOpenProtocols: () -> Unit, onPickCountry: () -> Unit) {
+fun HomeScreen(state: AppState, onOpenProtocols: () -> Unit, onOpenXray: () -> Unit) {
     val fa = LocalLang.current == Lang.FA
     val frozen = LocalFrozenTime.current != null
 
@@ -105,6 +105,9 @@ fun HomeScreen(state: AppState, onOpenProtocols: () -> Unit, onPickCountry: () -
         AnimatedVisibility(state.conn == ConnState.Idle && notice == null, enter = fadeIn(), exit = fadeOut()) {
             T(s("tap_connect"), color = BX.Muted, size = 13.sp)
         }
+        AnimatedVisibility(state.conn == ConnState.Connecting && state.connectDetail != null, enter = fadeIn(), exit = fadeOut()) {
+            T("\u200E" + state.connectDetail.orEmpty(), color = BX.Muted, size = 12.sp, align = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2)
+        }
         AnimatedVisibility(notice != null && state.conn != ConnState.Connected, enter = fadeIn(), exit = fadeOut()) {
             T(notice.orEmpty(), color = BX.TurquoiseSoft, size = 13.sp, align = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 3)
         }
@@ -128,13 +131,51 @@ fun HomeScreen(state: AppState, onOpenProtocols: () -> Unit, onPickCountry: () -
                 Spacer(Modifier.width(8.dp))
                 T(if (fa) core.nameFa else core.nameEn, size = 14.sp, weight = FontWeight.Medium)
             }
-            Pill(Modifier.weight(1f), onClick = onPickCountry) {
-                RoundFlag(state.exitCountry, 26.dp)
-                Spacer(Modifier.width(8.dp))
-                T(Countries.name(state.exitCountry, fa), size = 14.sp, weight = FontWeight.Medium)
-            }
+            LocationPill(Modifier.weight(1f), state, fa, onOpenXray)
         }
         Spacer(Modifier.height(16.dp))
+    }
+}
+
+/**
+ * Where traffic exits: the real country while connected; otherwise what decides it for the chosen core
+ * (the selected Xray config, Lantern's location, or «automatic» for cores whose exit is not selectable).
+ */
+@Composable
+private fun LocationPill(modifier: Modifier, state: AppState, fa: Boolean, onOpenXray: () -> Unit) {
+    val live = state.shownCountry
+    val core = state.coreId
+    val server = state.selectedServer
+    val onClick: () -> Unit = when {
+        core == "xray" || (core == "auto" && server != null) -> onOpenXray
+        Cores.byId(core).attached && core != "auto" -> ({ state.settingsCoreId = core })
+        else -> onOpenXray
+    }
+    Pill(modifier, onClick = onClick) {
+        when {
+            live != null -> {
+                RoundFlag(live, 26.dp)
+                Spacer(Modifier.width(8.dp))
+                T(Countries.name(live, fa), size = 14.sp, weight = FontWeight.Medium)
+            }
+            (core == "xray" || core == "auto") && server != null -> {
+                RoundFlag(server.countryCode, 26.dp)
+                Spacer(Modifier.width(8.dp))
+                T(server.remark, size = 14.sp, weight = FontWeight.Medium)
+            }
+            core == "lantern" -> {
+                val loc = state.coreSettings["lantern"]?.get("location").orEmpty()
+                val label = state.dynamicOptions["lantern/location"]?.firstOrNull { it.value == loc && loc.isNotEmpty() }?.label?.get(fa)
+                RoundFlag(null, 26.dp)
+                Spacer(Modifier.width(8.dp))
+                T(label ?: s("auto_location"), size = 14.sp, weight = FontWeight.Medium)
+            }
+            else -> {
+                RoundFlag(null, 26.dp)
+                Spacer(Modifier.width(8.dp))
+                T(if (core == "warp") s("nearest_pop") else s("auto_location"), size = 14.sp, weight = FontWeight.Medium)
+            }
+        }
     }
 }
 
@@ -153,9 +194,14 @@ private fun ConnectedCard(state: AppState, fa: Boolean) {
                 RoundFlag(state.shownCountry, 34.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    T(Countries.name(state.shownCountry, fa), size = 15.sp, weight = FontWeight.Medium)
-                    val via = if (state.connectedVia == "warp") (if (fa) " · از راه وارپ" else " · via WARP") else ""
+                    T(state.shownCountry?.let { Countries.name(it, fa) } ?: "…", size = 15.sp, weight = FontWeight.Medium)
+                    val via = when (state.connectedVia) {
+                        "warp" -> if (fa) " · از راه وارپ" else " · via WARP"
+                        "xray" -> if (fa) " · از داخل ایکسری" else " · inside Xray"
+                        else -> ""
+                    }
                     T("\u200E" + (state.exitIp ?: "…") + via, color = BX.Muted, size = 12.sp)
+                    state.connectedRoute?.let { T("\u200E" + it, color = BX.Faint, size = 11.sp) }
                 }
                 if (state.livePing > 0) {
                     SignalBars(state.livePing)

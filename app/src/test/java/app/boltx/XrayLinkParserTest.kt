@@ -35,4 +35,14 @@ class XrayLinkParserTest {
         val sub = java.util.Base64.getEncoder().encodeToString(body.toByteArray())
         assertEquals(2, XrayLinkParser.parseAny(sub).size)
     }
+
+    @Test fun backToBackLinksAndRemarks() {
+        val text = "vless://a@h1.com:443?type=tcp#one two vless://b@h2.com:443#2\r\ntrojan://c@h3.com:443#three"
+        val list = XrayLinkParser.parseAny(text)
+        assertEquals(3, list.size)
+        assertEquals("one two", list[0].remark)
+        val renamed = XrayLinkParser.withRemark("vless://a@h1.com:443?type=tcp#one", "Germany 2")
+        assertEquals("Germany 2", XrayLinkParser.parseLine(renamed)!!.remark)
+        assertEquals(XrayLinkParser.identity("vless://a@h1.com:443#x"), XrayLinkParser.identity("vless://a@h1.com:443#y"))
+    }
 }

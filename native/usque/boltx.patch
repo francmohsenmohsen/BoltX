@@ -1,0 +1,43 @@
+diff --git a/api/masque.go b/api/masque.go
+index 98ddf1c..cce6eb0 100644
+--- a/api/masque.go
++++ b/api/masque.go
+@@ -189,6 +189,7 @@ func connectTunnelHTTP3(ctx context.Context, tlsConfig *tls.Config, quicConfig *
+ 
+ 	// without ConnectionIDLength set, backend occasionally throws PROTOCOL_VIOLATION
+ 	// and that closes our connection
++	sendQUICNoise(udpConn, endpoint)
+ 	qtr := &quic.Transport{Conn: udpConn, ConnectionIDLength: 20}
+ 	conn, err := qtr.Dial(ctx, endpoint, tlsConfig, quicConfig)
+ 	if err != nil {
+@@ -336,6 +337,9 @@ func newHTTP2Client(baseTLSConfig *tls.Config, endpoint *net.TCPAddr, connectURI
+ 			if err != nil {
+ 				return nil, err
+ 			}
++			if dialTLSConfig == tlsConfig {
++				conn = wrapFrag(conn)
++			}
+ 
+ 			tlsConn := tls.Client(conn, dialTLSConfig)
+ 			if err := tlsConn.HandshakeContext(ctx); err != nil {
+diff --git a/cmd/root.go b/cmd/root.go
+index af1e523..15d660f 100644
+--- a/cmd/root.go
++++ b/cmd/root.go
+@@ -24,6 +24,7 @@ var rootCmd = &cobra.Command{
+ 			log.Fatalf("Failed to get require-pq flag: %v", err)
+ 		}
+ 		api.RequirePQ = requirePQ
++		applyBoltXFlags(cmd)
+ 
+ 		if configPath != "" {
+ 			if err := config.LoadConfig(configPath); err != nil {
+@@ -42,4 +43,8 @@ func init() {
+ 	internal.InstallDefaultLogTZStamp()
+ 	rootCmd.PersistentFlags().Bool("require-pq", false, "Only offer post-quantum hybrid (ML-KEM) key exchanges and abort if the endpoint negotiates anything else")
+ 	rootCmd.PersistentFlags().StringP("config", "c", "config.json", "config file (default is config.json)")
++	rootCmd.PersistentFlags().String("tls-frag", "", "BoltX: split the HTTP/2 TLS ClientHello into records of this many bytes, e.g. 8-64 (empty = off)")
++	rootCmd.PersistentFlags().String("tls-frag-interval", "5-20", "BoltX: milliseconds between ClientHello records")
++	rootCmd.PersistentFlags().Int("quic-noise", 0, "BoltX: STUN binding requests sent before the QUIC handshake (HTTP/3)")
++	rootCmd.PersistentFlags().Int("quic-noise-size", 96, "BoltX: size of each STUN request in bytes")
+ }

@@ -3,7 +3,10 @@ package app.boltx
 import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -11,6 +14,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
@@ -22,17 +26,29 @@ import app.boltx.data.ConnState
 import app.boltx.data.CoreSettingsSchema
 import app.boltx.data.CoreSettingsStore
 import app.boltx.data.Engine
+import app.boltx.data.L
+import app.boltx.data.Opt
 import app.boltx.data.XrayServer
+import app.boltx.data.XrayTools
 import app.boltx.data.coreSettingsDataStore
 import app.boltx.ui.BoltXApp
 import app.boltx.ui.Lang
 import app.boltx.ui.S
 import app.boltx.ui.theme.BoltXTheme
 import app.boltx.vpn.BoltVpnService
+import app.boltx.vpn.Lantern
+import app.boltx.vpn.LearnedRoutes
+import app.boltx.vpn.Masque
 import app.boltx.vpn.Plan
 import app.boltx.vpn.VpnBus
 import app.boltx.vpn.XrayConfig
 import app.boltx.vpn.XrayTuning
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -40,6 +56,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.Socket
+import java.net.URL
 import kotlin.math.log10
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -66,22 +88,87 @@ class MainActivity : ComponentActivity() {
 
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    /** Result text of a QR scan / QR image goes to the Xray tab's importer. */
+    var onQrText: ((String) -> Unit)? = null
+
+    private val qrScan = registerForActivityResult(ScanContract()) { res -> res.contents?.let { onQrText?.invoke(it) } }
+
+    private val qrImage = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        uri ?: return@registerForActivityResult
+        lifecycleScope.launch {
+            val text = withContext(Dispatchers.Default) { runCatching { decodeQr(uri) }.getOrNull() }
+            if (text != null) onQrText?.invoke(text) else onQrText?.invoke("")
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        Plan.lanternShipped = File(applicationInfo.nativeLibraryDir, "libboltxlantern.so").exists()
         val state = vm.state
         state.engine = object : Engine {
             override fun connect(coreId: String) = startVpn(coreId)
             override fun disconnect() = BoltVpnService.stop(this@MainActivity)
         }
-        state.pinger = { servers, onResult, onDone -> pingServers(servers, onResult, onDone) }
+        state.tools = tools
+        state.onCoreAction = { core, key -> coreAction(core, key) }
+        refreshCoreInfo()
         observeVpn()
         setContent {
-            BoltXTheme { BoltXApp(state) }
+            BoltXTheme {
+                BoltXApp(
+                    state,
+                    platform = object : app.boltx.ui.Platform {
+                        override fun scanQr(onText: (String) -> Unit) {
+                            onQrText = onText
+                            qrScan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false).setOrientationLocked(false)
+                                .setPrompt(if (state.lang == Lang.FA) "QR کانفیگ را جلوی دوربین بگیرید" else "Point the camera at a config QR code"))
+                        }
+                        override fun qrFromImage(onText: (String) -> Unit) {
+                            onQrText = onText
+                            qrImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }
+                        override fun share(text: String) {
+                            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                            startActivity(Intent.createChooser(send, null))
+                        }
+                        override fun openVpnSystemSettings() {
+                            runCatching { startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS)) }
+                        }
+                        override fun xrayLog(): String = runCatching { BoltVpnService.xrayLogFile(this@MainActivity).readText().takeLast(20000) }.getOrDefault("")
+                    },
+                )
+            }
         }
+    }
+
+    private fun decodeQr(uri: Uri): String? {
+        val bmp = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: return null
+        val px = IntArray(bmp.width * bmp.height)
+        bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+        val src = RGBLuminanceSource(bmp.width, bmp.height, px)
+        return MultiFormatReader().decode(BinaryBitmap(HybridBinarizer(src))).text
+    }
+
+    private fun refreshCoreInfo() {
+        val state = vm.state
+        state.coreInfo["warp/forgetRoutes"] = LearnedRoutes(this).count("warp").toString()
+        if (Plan.lanternShipped) {
+            val auto = Opt("", L("خودکار", "Auto"))
+            state.dynamicOptions["lantern/location"] = listOf(auto) + Lantern(this).servers().map { (tag, label) -> Opt(tag, L(label, label)) }
+        }
+    }
+
+    private fun coreAction(core: String, key: String) {
+        when ("$core/$key") {
+            "warp/forgetRoutes" -> LearnedRoutes(this).clear("warp")
+            "lantern/resetLantern" -> Lantern(this).resetAccount()
+            "warp/resetAccount" -> { Masque(this).resetAccount(); getSharedPreferences("warp", MODE_PRIVATE).edit().clear().apply() }
+        }
+        refreshCoreInfo()
     }
 
     private fun startVpn(coreId: String) {
@@ -112,11 +199,16 @@ class MainActivity : ComponentActivity() {
     private fun observeVpn() {
         val state = vm.state
         var lastSample = -1L
+        var lastState = ConnState.Idle
         lifecycleScope.launch {
             VpnBus.status.collect { st ->
                 state.conn = st.state
                 state.connectedCore = if (st.state == ConnState.Connected) st.coreId else null
                 state.connectedVia = st.via
+                state.connectDetail = if (st.state == ConnState.Connecting) st.detail else null
+                state.connectedRoute = if (st.state == ConnState.Connected) st.route else null
+                state.connectMs = if (st.state == ConnState.Connected) st.connectMs else null
+                if (st.state != lastState) { lastState = st.state; refreshCoreInfo() }
                 if (st.state == ConnState.Idle) {
                     state.livePing = 0; state.exitIp = null; state.liveCountry = null; state.speedHistory.clear()
                     st.error?.let { err ->
@@ -138,33 +230,75 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Real latency of each Xray config through the Xray core (Libv2ray.measureOutboundDelay), 6 at a time. */
-    private fun pingServers(servers: List<XrayServer>, onResult: (String, Int) -> Unit, onDone: () -> Unit) {
-        val state = vm.state
-        fun v(key: String) = CoreSettingsSchema.fields("xray").firstOrNull { it.key == key }?.let { state.coreValue("xray", it) }.orEmpty()
-        val tuning = XrayTuning(
-            fingerprint = v("fp").ifBlank { "chrome" }, fragment = v("fragment") == "true",
-            fragLength = v("fragLen").ifBlank { "10-20" }, fragInterval = v("fragInt").ifBlank { "10-20" },
-            mux = false, allowInsecure = v("insecure") == "true", bypassIran = false,
-        )
-        lifecycleScope.launch {
-            val gate = Semaphore(6)
-            withContext(Dispatchers.IO) {
-                runCatching { libv2ray.Libv2ray.initCoreEnv(java.io.File(filesDir, "xray").absolutePath, "") }
-                servers.map { srv ->
-                    async {
-                        gate.withPermit {
-                            val ms = runCatching {
-                                val cfg = XrayConfig.forPing(srv.raw, tuning) ?: return@runCatching -1L
-                                libv2ray.Libv2ray.measureOutboundDelay(cfg, XrayConfig.TEST_URL)
-                            }.getOrDefault(-1L)
-                            val shown = if (ms <= 0) -1 else ms.toInt()
-                            withContext(Dispatchers.Main) { onResult(srv.id, shown) }
+    private fun xrayTuning(): XrayTuning {
+        val v = CoreSettingsSchema.values("xray", vm.state.coreSettings["xray"])
+        return XrayTuning.from({ v[it].orEmpty() }, bypassIran = false, logFile = null).copy(mux = false)
+    }
+
+    private val tools = object : XrayTools {
+        /** Real latency of each config through the Xray core (Libv2ray.measureOutboundDelay), 6 at a time. */
+        override fun delayTest(servers: List<XrayServer>, onResult: (String, Int) -> Unit, onDone: () -> Unit) {
+            val tuning = xrayTuning()
+            lifecycleScope.launch {
+                val gate = Semaphore(6)
+                withContext(Dispatchers.IO) {
+                    runCatching { libv2ray.Libv2ray.initCoreEnv(File(filesDir, "xray").absolutePath, "") }
+                    servers.map { srv ->
+                        async {
+                            gate.withPermit {
+                                val ms = runCatching {
+                                    val cfg = XrayConfig.forPing(srv.raw, tuning) ?: return@runCatching -1L
+                                    libv2ray.Libv2ray.measureOutboundDelay(cfg, XrayConfig.TEST_URL)
+                                }.getOrDefault(-1L)
+                                withContext(Dispatchers.Main) { onResult(srv.id, if (ms <= 0) -1 else ms.toInt()) }
+                            }
                         }
-                    }
-                }.awaitAll()
+                    }.awaitAll()
+                }
+                onDone()
             }
-            onDone()
+        }
+
+        override fun tcping(servers: List<XrayServer>, onResult: (String, Int) -> Unit, onDone: () -> Unit) {
+            lifecycleScope.launch {
+                val gate = Semaphore(16)
+                withContext(Dispatchers.IO) {
+                    servers.map { srv ->
+                        async {
+                            gate.withPermit {
+                                val ms = runCatching {
+                                    val t0 = System.nanoTime()
+                                    Socket().use { it.connect(InetSocketAddress(srv.host, srv.port), 3000) }
+                                    ((System.nanoTime() - t0) / 1_000_000).toInt().coerceAtLeast(1)
+                                }.getOrDefault(-1)
+                                withContext(Dispatchers.Main) { onResult(srv.id, ms) }
+                            }
+                        }
+                    }.awaitAll()
+                }
+                onDone()
+            }
+        }
+
+        override fun fetch(url: String, onDone: (Result<String>) -> Unit) {
+            lifecycleScope.launch {
+                val r = withContext(Dispatchers.IO) {
+                    val direct = runCatching { get(url, null) }
+                    if (direct.isSuccess || vm.state.conn != ConnState.Connected) direct
+                    else runCatching { get(url, Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", VpnBus.status.value.socksPort))) }
+                }
+                onDone(r)
+            }
+        }
+
+        private fun get(url: String, proxy: Proxy?): String {
+            val c = (if (proxy != null) URL(url).openConnection(proxy) else URL(url).openConnection()) as HttpURLConnection
+            c.connectTimeout = 15000; c.readTimeout = 20000
+            c.instanceFollowRedirects = true
+            c.setRequestProperty("User-Agent", "v2rayNG/1.10.5")
+            val code = c.responseCode
+            if (code !in 200..299) throw IllegalStateException("HTTP $code")
+            return c.inputStream.bufferedReader().use { it.readText() }.also { c.disconnect() }
         }
     }
 }
