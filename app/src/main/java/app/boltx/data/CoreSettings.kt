@@ -251,9 +251,9 @@ class CoreSettingsStore(private val ds: DataStore<Preferences>, private val scop
             }
             val migKey = stringPreferencesKey("migrated_build9")
             if (prefs[migKey] == null) {
-                val migrated = migrateBuild9(out)
+                val migrated = CoreSettingsSchema.migrateBuild9(out)
                 ds.edit { p ->
-                    migrated.forEach { (id, m) -> if (m != out[id]) p[keyOf(id)] = JSONObject(m).toString() }
+                    for ((id, m) in migrated) if (m != out[id]) p[keyOf(id)] = JSONObject(m as Map<*, *>).toString()
                     p[migKey] = "1"
                 }
                 out.putAll(migrated)
