@@ -273,13 +273,15 @@ fun AsciiHome(state: AppState, time: Float, onOpenProtocols: () -> Unit) {
                 val blink = (time * 2).toInt() % 2 == 0
                 T("\u200E[" + statusText(state.conn, fa) + "]" + if (blink) "█" else " ", size = 13.sp, color = if (connected) BX.Turquoise else BX.Muted)
             }
-            androidx.compose.material3.Text(
-                asciiGlobe(if (a.spin) time * (0.25f + 0.5f * if (connected) 1f else 0f) else 1.3f, ink, stripes(tint, ink), tint?.vertical == true),
-                fontFamily = FontFamily.Monospace, fontSize = 9.sp, lineHeight = 9.sp, color = ink, softWrap = false,
-                style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
+            // Left-aligned inside a centred box: centring each line would trim its trailing spaces and break the sphere.
+            Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+                androidx.compose.material3.Text(
+                    asciiGlobe(if (a.spin) time * (0.25f + 0.5f * if (connected) 1f else 0f) else 1.3f, ink, stripes(tint, ink), tint?.vertical == true),
+                    fontFamily = FontFamily.Monospace, fontSize = 9.sp, lineHeight = 9.sp, color = ink, softWrap = false,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Left,
+                    style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
+                )
+            }
             Notes(state, BX.Muted)
             Box(
                 Modifier.fillMaxWidth().height(52.dp).pressable { state.toggleConnection() }
@@ -326,14 +328,14 @@ private fun AsciiBar(label: String, fill: Float) {
 /** A shaded ASCII sphere with blocky continents; land takes [cs] (the exit flag) when given. */
 private fun asciiGlobe(rot: Float, ink: Color, cs: List<Color>?, vertical: Boolean): AnnotatedString {
     val rows = 26; val cols = 52
-    val shade = " .:-=+*#%@"
+    val shade = "\u00A0.:-=+*#%@"
     return buildAnnotatedString {
         for (r in 0 until rows) {
             for (c in 0 until cols) {
                 val y = (r + 0.5f) / rows * 2f - 1f
                 val x = ((c + 0.5f) / cols * 2f - 1f)
                 val d = x * x + y * y
-                if (d > 1f) { append(' '); continue }
+                if (d > 1f) { append('\u00A0'); continue }
                 val z = sqrt(1f - d)
                 val lon = kotlin.math.atan2(x, z) + rot
                 val lat = kotlin.math.asin(y)
