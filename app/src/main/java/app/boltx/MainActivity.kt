@@ -317,7 +317,7 @@ class MainActivity : ComponentActivity() {
                         async {
                             gate.withPermit {
                                 // Runs without the VPN: the core dials from BoltX's own process, directly.
-                                val json = XrayLinkParser.isJson(srv.raw)
+                                val json = app.boltx.data.XrayLinkParser.isJson(srv.raw)
                                 if (json && !XrayConfig.hasUsableProxy(srv.raw)) {
                                     // Info-only entry (e.g. remaining quota): nothing to test.
                                     withContext(Dispatchers.Main) { onResult(srv.id, NO_SERVER) }
