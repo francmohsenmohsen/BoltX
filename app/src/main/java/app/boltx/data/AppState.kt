@@ -35,7 +35,7 @@ object Cores {
         Core("wireguard", "وایرگارد", "WireGuard", "WG"),
         Core("proton", "پروتون", "Proton", "Pr"),
         Core("windscribe", "ویندسکرایب", "Windscribe", "Ws"),
-        Core("mozilla", "فاکس", "FoxVPN", "F"),
+        Core("mozilla", "فاکس", "Foxx", "F"),
         Core("geph", "جف", "Geph", "G"),
         Core("openrung", "اوپن‌رانگ", "OpenRung", "OR"),
         Core("urnetwork", "یو‌آر‌نتورک", "URnetwork", "UR"),

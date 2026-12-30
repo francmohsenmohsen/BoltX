@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fetches / builds pinned third-party native cores into the build tree (never committed).
-#   scripts/fetch-natives.sh          -> Xray AAR + hev-socks5-tunnel JNI + usque (MASQUE) + boltx-lantern + geph5
+#   scripts/fetch-natives.sh          -> Xray AAR + hev-socks5-tunnel JNI + usque (MASQUE) + boltx-lantern + geph5 + foxx
 #   scripts/fetch-natives.sh --aar    -> Xray AAR only (enough to compile / run JVM tests)
 # Executables (usque, boltx-lantern) ship as lib*.so in jniLibs: Android 10+ only allows exec from the
 # app's native library dir.
@@ -82,5 +82,11 @@ if [ -f app/src/main/jniLibs/arm64-v8a/libgeph5.so ] && [ -f .natives/geph5-host
   echo "geph5 already built"
 else
   ( unset GOOS GOARCH GOARM CC CXX; bash native/geph5/build.sh )
+fi
+# ---- Foxx (Arman VPN core, Go): arm64 for the APK + host build for the CI smoke test ----
+if [ -f app/src/main/jniLibs/arm64-v8a/libfoxx.so ] && [ -f .natives/foxx-host/foxx ]; then
+  echo "foxx already built"
+else
+  ( unset GOOS GOARCH GOARM CC CXX; bash native/foxx/build.sh )
 fi
 ls -la app/src/main/jniLibs/*

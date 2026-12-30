@@ -141,6 +141,7 @@ class BoltVpnService : VpnService() {
                         "warp" -> connectWarp(c)
                         "lantern" -> connectLantern(c)
                         "geph" -> connectGeph(c)
+                        "mozilla" -> connectFoxx(c)
                         else -> throw IllegalStateException("$core not attached")
                     }
                 }
@@ -381,6 +382,37 @@ class BoltVpnService : VpnService() {
         return if (tryXray(XrayConfig.forSocksUpstream(port, c.tuning), c.timeoutMs, c)) Win("geph") else null
     }
 
+    // ---------------------------------------------------------------- Foxx (Arman VPN core)
+
+    private fun connectFoxx(c: Ctx): Win? {
+        if (!Foxx.available(this)) throw IllegalStateException("Foxx engine missing from this build")
+        if (!Foxx.hasAccount(this)) throw IllegalStateException("Foxx: add your Firefox account in Foxx settings first")
+        val fj = c.plan.optJSONObject("foxx") ?: JSONObject()
+        val viaWarp = fj.optString("warpMode") == "true"
+        Foxx.stop()
+        var upstream = ""
+        if (viaWarp) {
+            // WARP mode: Mozilla's sign-in, API and proxy connections go through BoltX's WARP (its own sheet's settings).
+            VpnBus.set { it.copy(via = "warp") }
+            masqueUp(c) ?: throw IllegalStateException("Foxx: WARP did not connect")
+            upstream = "127.0.0.1:${c.upstreamPort}"
+        }
+        detail("Foxx")
+        val proc = Foxx.ensure(this, true, upstream)
+        synchronized(lock) { procs += proc }
+        val ok = waitSocks(c, Foxx.SOCKS_PORT, maxOf(c.timeoutMs, 60000), "foxx") {
+            !proc.alive || Foxx.lastError(this).let { it == "no_usable_account" || it == "reauth_required" || it == "quota_exhausted" }
+        }
+        if (!ok) {
+            val e = Foxx.lastError(this)
+            if (e.isNotBlank()) throw IllegalStateException("Foxx: $e")
+            if (!proc.alive) throw IllegalStateException("Foxx exited: ${Foxx.error.ifBlank { proc.lastLine }}")
+            return null
+        }
+        detail("Xray → Foxx")
+        return if (tryXray(XrayConfig.forSocksUpstream(Foxx.SOCKS_PORT, c.tuning), c.timeoutMs, c)) Win("mozilla", via = if (viaWarp) "warp" else null) else null
+    }
+
     // ---------------------------------------------------------------- engine helpers
 
     private fun prepareXrayEnv() {
@@ -520,6 +552,7 @@ class BoltVpnService : VpnService() {
 
     private fun shutdownEngines() {
         running = false
+        runCatching { Foxx.stop() }
         if (hevStarted) { runCatching { TProxyService.TProxyStopService() }; hevStarted = false }
         stopAll()
         synchronized(lock) { runCatching { tun?.close() }; tun = null }

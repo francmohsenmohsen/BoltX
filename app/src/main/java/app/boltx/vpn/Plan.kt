@@ -12,11 +12,13 @@ object Plan {
         addAll(listOf("auto", "xray", "warp"))
         if (lanternShipped) add("lantern")
         if (gephShipped) add("geph")
+        if (foxxShipped) add("mozilla")
     }
 
     /** Set at startup from the native library dir (the Lantern core is optional in the build). */
     @Volatile var lanternShipped: Boolean = false
     @Volatile var gephShipped: Boolean = false
+    @Volatile var foxxShipped: Boolean = false
 
     sealed interface Result {
         data class Ok(val json: String) : Result
@@ -40,12 +42,14 @@ object Plan {
             "warp" -> steps.put(JSONObject().put("core", "warp"))
             "lantern" -> steps.put(JSONObject().put("core", "lantern"))
             "geph" -> steps.put(JSONObject().put("core", "geph"))
+            "mozilla" -> steps.put(JSONObject().put("core", "mozilla"))
             "auto" -> values(state, "auto")["order"].orEmpty().lines().forEach { id ->
                 when (id) {
                     "xray" -> if (link != null) steps.put(xrayStep())
                     "warp" -> steps.put(JSONObject().put("core", "warp"))
                     "lantern" -> if ("lantern" in attached) steps.put(JSONObject().put("core", "lantern"))
                     "geph" -> if ("geph" in attached) steps.put(JSONObject().put("core", "geph"))
+                    "mozilla" -> if ("mozilla" in attached) steps.put(JSONObject().put("core", "mozilla"))
                 }
             }
         }
@@ -63,6 +67,7 @@ object Plan {
             .put("warp", warp)
             .put("lantern", JSONObject(values(state, "lantern")))
             .put("geph", JSONObject(values(state, "geph")))
+            .put("foxx", JSONObject(values(state, "mozilla")))
         return Result.Ok(plan.toString())
     }
 }

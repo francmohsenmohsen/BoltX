@@ -118,6 +118,7 @@ private fun channelName(ch: VpnBus.Channel) = when (ch) {
     VpnBus.Channel.WARP -> "WARP"
     VpnBus.Channel.LANTERN -> "Lantern"
     VpnBus.Channel.GEPH -> "Geph"
+    VpnBus.Channel.FOXX -> "Foxx"
     VpnBus.Channel.APP -> s("log_app")
 }
 
