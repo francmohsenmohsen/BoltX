@@ -52,14 +52,16 @@ import app.boltx.ui.theme.BX
 import app.boltx.ui.theme.T
 import app.boltx.vpn.VpnBus
 
-/** Connection log: what each core tried (endpoints, SNIs, failures) plus Xray's own error log. */
+/** One log per core (Xray with its own error log, WARP, Lantern, app/VPN service), each copyable and clearable. */
 @Composable
-fun LogsSheet(platform: Platform, onClose: () -> Unit) {
+fun LogsSheet(platform: Platform, initial: VpnBus.Channel = VpnBus.Channel.XRAY, onClose: () -> Unit) {
     val version by VpnBus.logVersion.collectAsState()
+    var channel by remember { mutableStateOf(initial) }
     var text by remember { mutableStateOf("") }
-    LaunchedEffect(version) {
-        val xray = platform.xrayLog().trim()
-        text = VpnBus.logText() + if (xray.isNotEmpty()) "\n\n— Xray —\n$xray" else ""
+    LaunchedEffect(version, channel) {
+        val own = VpnBus.logText(channel)
+        val xray = if (channel == VpnBus.Channel.XRAY) platform.xrayLog().trim() else ""
+        text = own + if (xray.isNotEmpty()) "\n\n— Xray error log —\n$xray" else ""
     }
     val clipboard = LocalClipboardManager.current
     Glass(
@@ -72,7 +74,23 @@ fun LogsSheet(platform: Platform, onClose: () -> Unit) {
                 T(s("logs"), size = 18.sp, weight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 SmallButton(Icons.Rounded.ContentCopy) { clipboard.setText(AnnotatedString(text)) }
                 Spacer(Modifier.width(8.dp))
-                SmallButton(Icons.Rounded.DeleteSweep) { VpnBus.clearLog() }
+                SmallButton(Icons.Rounded.DeleteSweep) {
+                    if (channel == VpnBus.Channel.XRAY) platform.clearXrayLog()
+                    VpnBus.clearLog(channel)
+                }
+            }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(bottom = 8.dp)) {
+                VpnBus.Channel.values().forEach { ch ->
+                    val on = ch == channel
+                    Box(
+                        Modifier.padding(end = 8.dp).clip(CircleShape)
+                            .background(if (on) BX.Turquoise.copy(alpha = 0.18f) else BX.Glass)
+                            .border(1.dp, if (on) BX.Turquoise else BX.Stroke, CircleShape)
+                            .pressable { channel = ch }.padding(horizontal = 14.dp, vertical = 7.dp),
+                    ) {
+                        T(channelName(ch), size = 12.sp, color = if (on) BX.TurquoiseSoft else BX.Muted, weight = FontWeight.Medium)
+                    }
+                }
             }
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Box(
@@ -92,6 +110,14 @@ fun LogsSheet(platform: Platform, onClose: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun channelName(ch: VpnBus.Channel) = when (ch) {
+    VpnBus.Channel.XRAY -> "Xray"
+    VpnBus.Channel.WARP -> "WARP"
+    VpnBus.Channel.LANTERN -> "Lantern"
+    VpnBus.Channel.APP -> s("log_app")
 }
 
 @Composable

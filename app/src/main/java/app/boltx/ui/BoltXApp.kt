@@ -98,9 +98,11 @@ enum class Tab(val key: String, val icon: ImageVector) {
 interface Platform {
     fun scanQr(onText: (String) -> Unit) {}
     fun qrFromImage(onText: (String) -> Unit) {}
+    fun pickFile(onText: (String) -> Unit) {}
     fun share(text: String) {}
     fun openVpnSystemSettings() {}
     fun xrayLog(): String = ""
+    fun clearXrayLog() {}
 }
 
 object NoPlatform : Platform

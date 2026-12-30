@@ -59,7 +59,31 @@ interface Engine {
 }
 
 /** An Xray subscription: its name is the group tab in the Xray list. */
-data class Subscription(val name: String, val url: String, val updatedAt: Long = 0)
+data class Subscription(
+    val name: String, val url: String, val updatedAt: Long = 0,
+    /** From the provider's response headers when it sends them: profile-title and subscription-userinfo. */
+    val title: String = "", val used: Long = -1, val total: Long = -1, val expire: Long = 0,
+) {
+    companion object {
+        /** profile-title (plain or "base64:...") and subscription-userinfo ("upload=..; download=..; total=..; expire=.."). */
+        fun withHeaders(s: Subscription, h: Map<String, String>): Subscription {
+            fun hv(k: String) = h.entries.firstOrNull { it.key.equals(k, true) }?.value?.trim()
+            val title = hv("profile-title")?.let { t -> if (t.startsWith("base64:", true)) XrayLinkParser.b64(t.substring(7)) ?: "" else t }.orEmpty()
+            val info = hv("subscription-userinfo")?.split(';')?.associate { it.substringBefore('=').trim().lowercase() to it.substringAfter('=').trim() }.orEmpty()
+            fun n(k: String) = info[k]?.toBigDecimalOrNull()?.toLong()
+            val up = n("upload"); val down = n("download")
+            return s.copy(
+                title = title.trim(),
+                used = if (up != null || down != null) (up ?: 0) + (down ?: 0) else -1,
+                total = n("total") ?: -1,
+                expire = n("expire") ?: 0,
+            )
+        }
+    }
+}
+
+/** A downloaded subscription: its body and the response headers. */
+data class Fetched(val body: String, val headers: Map<String, String> = emptyMap())
 
 /** Network work the Xray tab needs (real implementations in MainActivity; null in screenshot tests). */
 interface XrayTools {
@@ -68,7 +92,7 @@ interface XrayTools {
     /** Plain TCP connect time to host:port. */
     fun tcping(servers: List<XrayServer>, onResult: (String, Int) -> Unit, onDone: () -> Unit)
     /** Downloads a subscription body (directly, or through the tunnel when connected). */
-    fun fetch(url: String, onDone: (Result<String>) -> Unit)
+    fun fetch(url: String, onDone: (Result<Fetched>) -> Unit)
 }
 
 /** UI state for the shell. Settings persist in SharedPreferences when available (null in screenshot tests). */
@@ -184,7 +208,8 @@ class AppState(
                 val arr = JSONArray(saved)
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
-                    subscriptions += Subscription(o.getString("name"), o.getString("url"), o.optLong("at"))
+                    subscriptions += Subscription(o.getString("name"), o.getString("url"), o.optLong("at"),
+                        o.optString("title"), o.optLong("used", -1), o.optLong("total", -1), o.optLong("expire"))
                 }
             }
         }
@@ -210,7 +235,8 @@ class AppState(
 
     private fun saveSubs() {
         val arr = JSONArray()
-        subscriptions.forEach { arr.put(JSONObject().put("name", it.name).put("url", it.url).put("at", it.updatedAt)) }
+        subscriptions.forEach { arr.put(JSONObject().put("name", it.name).put("url", it.url).put("at", it.updatedAt)
+            .put("title", it.title).put("used", it.used).put("total", it.total).put("expire", it.expire)) }
         put { putString("xray_subs", arr.toString()) }
     }
 
@@ -339,14 +365,14 @@ class AppState(
         updatingSubs = true
         t.fetch(sub.url) { r ->
             updatingSubs = false
-            r.onSuccess { body ->
-                val list = XrayLinkParser.parseAny(body, sub.name).map(::withId).distinctBy { it.id }
+            r.onSuccess { res ->
+                val list = XrayLinkParser.parseAny(res.body, sub.name).map(::withId).distinctBy { it.id }
                 if (list.isEmpty()) { onDone("0"); return@onSuccess }
                 val keepSelected = selectedServerId
                 xrayServers.removeAll { it.subscription == sub.name }
                 xrayServers.addAll(list)
                 val i = subscriptions.indexOfFirst { it.name == sub.name }
-                if (i >= 0) subscriptions[i] = subscriptions[i].copy(updatedAt = System.currentTimeMillis())
+                if (i >= 0) subscriptions[i] = Subscription.withHeaders(subscriptions[i].copy(updatedAt = System.currentTimeMillis()), res.headers)
                 if (xrayServers.none { it.id == keepSelected }) selectedServerId = xrayServers.firstOrNull()?.id
                 saveServers(); saveSubs()
                 onDone(list.size.toString())

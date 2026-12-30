@@ -89,6 +89,10 @@ fun SettingsScreen(state: AppState, platform: Platform, onOpenLogs: () -> Unit, 
         Group(s("g_connection")) {
             Item(Icons.Rounded.Apps, s("bypass_ir"), s("bypass_ir_sub")) { BxSwitch(state.bypassIran, state::setBypass) }
             Item(Icons.Rounded.AutoMode, s("smart_auto"), s("smart_auto_sub")) { BxSwitch(state.smartAuto, state::setSmart) }
+            // Always visible (build.9 had it hidden under Advanced, where it was missed).
+            Item(Icons.Rounded.Terminal, s("logs"), s("logs_sub"), onClick = onOpenLogs) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = BX.Muted)
+            }
         }
 
         Group(s("g_look")) {
@@ -109,9 +113,6 @@ fun SettingsScreen(state: AppState, platform: Platform, onOpenLogs: () -> Unit, 
                 AnimatedVisibility(advanced, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                     Column {
                         Item(Icons.Rounded.Shield, s("kill_switch"), s("kill_switch_sub"), onClick = { platform.openVpnSystemSettings() }) {
-                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = BX.Muted)
-                        }
-                        Item(Icons.Rounded.Terminal, s("logs"), s("logs_sub"), onClick = onOpenLogs) {
                             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = BX.Muted)
                         }
                     }

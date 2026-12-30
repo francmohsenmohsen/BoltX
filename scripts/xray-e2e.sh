@@ -17,11 +17,18 @@ unzip -q -o -j app/libs/libv2ray.aar 'assets/geoip.dat' 'assets/geosite.dat' -d 
 
 keys=$("$W/xray" x25519); PRIV=$(echo "$keys" | awk -F': ' '/PrivateKey/{print $2}'); PUB=$(echo "$keys" | awk -F': ' '/Password|PublicKey/{print $2}' | head -1)
 UUID=$("$W/xray" uuid)
+# Self-signed TLS for the VLESS-XHTTP-TLS server the JSON-subscription fixture points at (pinned by SHA-256, as real subs do).
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout "$W/key.pem" -out "$W/cert.pem" -days 3 \
+  -subj /CN=boltx.test -addext subjectAltName=DNS:boltx.test 2>/dev/null
+PIN=$(openssl x509 -in "$W/cert.pem" -outform der | sha256sum | cut -d' ' -f1)
 cat > "$W/server.json" <<JSON
 {"log":{"loglevel":"warning"},"inbounds":[
 {"port":24433,"listen":"127.0.0.1","protocol":"vless","settings":{"clients":[{"id":"$UUID","flow":"xtls-rprx-vision"}],"decryption":"none"},
  "streamSettings":{"network":"tcp","security":"reality","realitySettings":{"dest":"www.speedtest.net:443","serverNames":["www.speedtest.net"],"privateKey":"$PRIV","shortIds":["ab12"]}}},
-{"port":20086,"listen":"127.0.0.1","protocol":"vmess","settings":{"clients":[{"id":"$UUID"}]},"streamSettings":{"network":"tcp"}}],
+{"port":20086,"listen":"127.0.0.1","protocol":"vmess","settings":{"clients":[{"id":"$UUID"}]},"streamSettings":{"network":"tcp"}},
+{"port":24443,"listen":"127.0.0.1","protocol":"vless","settings":{"clients":[{"id":"$UUID"}],"decryption":"none"},
+ "streamSettings":{"network":"xhttp","xhttpSettings":{"path":"/TR","mode":"auto"},"security":"tls",
+  "tlsSettings":{"alpn":["h2","http/1.1"],"certificates":[{"certificateFile":"$W/cert.pem","keyFile":"$W/key.pem"}]}}}],
 "outbounds":[{"protocol":"freedom"}]}
 JSON
 echo '{"inbounds":[{"port":10870,"listen":"127.0.0.1","protocol":"socks","settings":{"udp":true}}],"outbounds":[{"protocol":"freedom"}]}' > "$W/up.json"
@@ -30,22 +37,27 @@ echo '{"inbounds":[{"port":10870,"listen":"127.0.0.1","protocol":"socks","settin
 trap 'kill $SRV $UP 2>/dev/null || true' EXIT
 echo "vless://$UUID@127.0.0.1:24433?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.speedtest.net&fp=chrome&pbk=$PUB&sid=ab12&type=tcp&headerType=none#fi" > "$W/vless.txt"
 python3 -c "import json,base64,sys;print('vmess://'+base64.b64encode(json.dumps({'v':'2','ps':'vm','add':'127.0.0.1','port':'20086','id':sys.argv[1],'aid':'0','scy':'auto','net':'tcp','type':'none','tls':''}).encode()).decode())" "$UUID" > "$W/vmess.txt"
+# JSON subscription fixture (masked structure of a real one): legacy vnext, xhttp+tls, balancers, loopback, burstObservatory.
+sed -e "s/__UUID__/$UUID/g" -e "s/__PIN__/$PIN/g" scripts/xray-e2e/json-sub.json > "$W/json-sub.txt"
 sleep 2
 
 BOLTX_E2E_DIR="$W" gradle --no-daemon -q :app:testDebugUnitTest --tests 'app.boltx.XrayE2eDump'
 fail=0
-for p in vless vmess; do
+for p in vless vmess json-auto json-single; do
   out=$("$W/harness" delay "$W/assets" "$W/$p-ping.json" https://www.gstatic.com/generate_204 2>&1 | tail -1)
   echo "delay test $p: $out"; [[ "$out" =~ ^delay\ [1-9][0-9]*\ \<nil\> ]] || fail=1
 done
-for f in vless-full vmess-full vmess-allopts socks-upstream vless-via-socks; do
+for f in vless-full vmess-full vmess-allopts socks-upstream vless-via-socks json-auto json-single; do
   "$W/harness" run "$W/assets" "$W/$f.json" > "$W/run-$f.log" 2>&1 & pid=$!
   sleep 2
-  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 --socks5-hostname 127.0.0.1:10808 https://www.gstatic.com/generate_204 || true)
+  for try in 1 2 3; do  # json-auto: the balancer settles once its observatory has probed
+    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 --socks5-hostname 127.0.0.1:10808 https://www.gstatic.com/generate_204 || true)
+    [ "$code" = 204 ] && break; sleep 3
+  done
   dns=$(timeout 15 python3 scripts/xray-e2e/udpdns.py www.google.com 2>&1 || true)
   echo "$f: HTTPS $code; UDP DNS via tunnel: $dns"
   kill $pid; wait $pid 2>/dev/null || true
   [ "$code" = 204 ] || { fail=1; cat "$W/run-$f.log"; }
-  case "$f" in *full|*allopts) [[ "$dns" == answers* ]] || fail=1 ;; esac
+  case "$f" in *full|*allopts|json-*) [[ "$dns" == answers* ]] || fail=1 ;; esac
 done
 [ $fail = 0 ] && echo "Xray end-to-end: all generated configs start in the Patt core and carry traffic" || { echo "Xray end-to-end FAILED"; exit 1; }

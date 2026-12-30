@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Rule
+import androidx.compose.ui.test.onNodeWithText
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -33,7 +34,7 @@ import org.robolectric.annotation.GraphicsMode
 class ScreenshotTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private fun shot(name: String, tab: Tab, lang: Lang = Lang.FA, advanced: Boolean = false, sheetMore: Boolean = false, setup: AppState.() -> Unit = {}) {
+    private fun shot(name: String, tab: Tab, lang: Lang = Lang.FA, advanced: Boolean = false, sheetMore: Boolean = false, logs: Boolean = false, check: () -> Unit = {}, setup: AppState.() -> Unit = {}) {
         app.boltx.vpn.Plan.lanternShipped = true
         val st = AppState(null).apply {
             if (lang == Lang.EN) setLanguage(Lang.EN)
@@ -42,10 +43,11 @@ class ScreenshotTest {
         }
         rule.setContent {
             CompositionLocalProvider(LocalUseShaders provides false, LocalFrozenTime provides 3.2f) {
-                BoltXTheme { BoltXApp(st, startTab = tab, settingsAdvancedOpen = advanced, coreSheetMoreOpen = sheetMore) }
+                BoltXTheme { BoltXApp(st, startTab = tab, settingsAdvancedOpen = advanced, coreSheetMoreOpen = sheetMore, logsOpen = logs) }
             }
         }
         rule.mainClock.advanceTimeBy(2500)
+        check()
         rule.onRoot().captureRoboImage("build/outputs/roborazzi/boltx-$name.png")
     }
 
@@ -66,6 +68,15 @@ class ScreenshotTest {
     }
     @Test fun xray() = shot("xray", Tab.Xray)
     @Test fun settings() = shot("settings", Tab.Settings, advanced = true)
+    /** Logs must be reachable without opening Advanced (build.9 hid it there). */
+    @Test fun settingsLogsVisible() = shot("settings-collapsed", Tab.Settings, Lang.EN, check = {
+        rule.onNodeWithText("Logs").assertExists()
+    })
+    @Test fun logsSheet() = shot("logs", Tab.Settings, Lang.EN, logs = true, check = {
+        listOf("Xray", "WARP", "Lantern", "App/VPN").forEach { rule.onNodeWithText(it).assertExists() }
+    }) {
+        app.boltx.vpn.VpnBus.log("xray", "core started"); app.boltx.vpn.VpnBus.log("warp", "trying MASQUE")
+    }
     /** Every core logo in a grid at carousel and list sizes, to eyeball crispness and alignment. */
     @Test fun logos() {
         rule.setContent {

@@ -1,0 +1,422 @@
+[
+ {
+  "remarks": "⚡ auto (balancer + loopback)",
+  "log": {
+   "access": "",
+   "error": "",
+   "loglevel": "warning"
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "listen": "0.0.0.0",
+    "protocol": "socks",
+    "sniffing": {
+     "enabled": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ],
+     "routeOnly": false
+    },
+    "settings": {
+     "auth": "noauth",
+     "udp": true,
+     "allowTransparent": false
+    }
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "listen": "0.0.0.0",
+    "protocol": "http",
+    "sniffing": {
+     "enabled": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ],
+     "routeOnly": false
+    },
+    "settings": {
+     "auth": "noauth",
+     "udp": true,
+     "allowTransparent": false
+    }
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "proxy_00",
+    "mux": {
+     "concurrency": -1,
+     "enabled": true,
+     "xudpConcurrency": 8,
+     "xudpProxyUDP443": "allow"
+    },
+    "settings": {
+     "vnext": [
+      {
+       "address": "127.0.0.1",
+       "port": 24443,
+       "users": [
+        {
+         "id": "__UUID__",
+         "flow": "",
+         "encryption": "none",
+         "security": "auto",
+         "alterId": 0
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "security": "tls",
+     "tlsSettings": {
+      "serverName": "boltx.test",
+      "fingerprint": "chrome",
+      "alpn": [
+       "h2",
+       "http/1.1"
+      ],
+      "pinnedPeerCertSha256": "__PIN__"
+     },
+     "network": "xhttp",
+     "xhttpSettings": {
+      "host": "boltx.test",
+      "path": "/TR",
+      "mode": "auto",
+      "extra": {
+       "headers": {},
+       "xmux": {
+        "maxConcurrency": "16-32",
+        "hMaxRequestTimes": "5000-8000",
+        "hMaxReusableSecs": "300-600"
+       },
+       "scMinPostsIntervalMs": 10
+      }
+     }
+    },
+    "protocol": "vless"
+   },
+   {
+    "tag": "proxy_01",
+    "mux": {
+     "concurrency": -1,
+     "enabled": true,
+     "xudpConcurrency": 8,
+     "xudpProxyUDP443": "allow"
+    },
+    "settings": {
+     "vnext": [
+      {
+       "address": "127.0.0.1",
+       "port": 1,
+       "users": [
+        {
+         "id": "__UUID__",
+         "flow": "",
+         "encryption": "none",
+         "security": "auto",
+         "alterId": 0
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "security": "tls",
+     "tlsSettings": {
+      "serverName": "boltx.test",
+      "fingerprint": "chrome",
+      "alpn": [
+       "h2",
+       "http/1.1"
+      ],
+      "pinnedPeerCertSha256": "__PIN__"
+     },
+     "network": "xhttp",
+     "xhttpSettings": {
+      "host": "boltx.test",
+      "path": "/TR",
+      "mode": "auto",
+      "extra": {
+       "headers": {},
+       "xmux": {
+        "maxConcurrency": "16-32",
+        "hMaxRequestTimes": "5000-8000",
+        "hMaxReusableSecs": "300-600"
+       },
+       "scMinPostsIntervalMs": 10
+      }
+     }
+    },
+    "protocol": "vless"
+   },
+   {
+    "protocol": "loopback",
+    "tag": "hop_01",
+    "settings": {
+     "inboundTag": "step_01"
+    }
+   },
+   {
+    "protocol": "freedom",
+    "tag": "direct"
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "dns": {
+   "servers": [
+    "1.1.1.1",
+    "8.8.8.8"
+   ]
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "rules": [
+    {
+     "type": "field",
+     "inboundTag": [
+      "step_01"
+     ],
+     "balancerTag": "b_01"
+    },
+    {
+     "type": "field",
+     "ip": [
+      "1.1.1.1",
+      "8.8.8.8"
+     ],
+     "balancerTag": "b_00",
+     "port": "53"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "*.ir"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "ip": [
+      "geoip:private"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "protocol": [
+      "quic"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "type": "field",
+     "balancerTag": "b_00",
+     "port": "0-65535"
+    }
+   ],
+   "balancers": [
+    {
+     "tag": "b_00",
+     "selector": [
+      "proxy_01"
+     ],
+     "fallbackTag": "hop_01",
+     "strategy": {
+      "type": "leastLoad"
+     }
+    },
+    {
+     "tag": "b_01",
+     "selector": [
+      "proxy_00"
+     ],
+     "fallbackTag": "proxy_00",
+     "strategy": {
+      "type": "leastLoad"
+     }
+    }
+   ]
+  },
+  "burstObservatory": {
+   "subjectSelector": [
+    "proxy_"
+   ],
+   "pingConfig": {
+    "destination": "https://www.gstatic.com/generate_204",
+    "connectivity": "",
+    "interval": "15s",
+    "sampling": 3,
+    "timeout": "5s"
+   }
+  }
+ },
+ {
+  "remarks": "🇹🇷 single xhttp+tls",
+  "log": {
+   "access": "",
+   "error": "",
+   "loglevel": "warning"
+  },
+  "inbounds": [
+   {
+    "tag": "socks",
+    "port": 10808,
+    "listen": "0.0.0.0",
+    "protocol": "socks",
+    "sniffing": {
+     "enabled": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ],
+     "routeOnly": false
+    },
+    "settings": {
+     "auth": "noauth",
+     "udp": true,
+     "allowTransparent": false
+    }
+   },
+   {
+    "tag": "http",
+    "port": 10809,
+    "listen": "0.0.0.0",
+    "protocol": "http",
+    "sniffing": {
+     "enabled": true,
+     "destOverride": [
+      "http",
+      "tls",
+      "quic"
+     ],
+     "routeOnly": false
+    },
+    "settings": {
+     "auth": "noauth",
+     "udp": true,
+     "allowTransparent": false
+    }
+   }
+  ],
+  "outbounds": [
+   {
+    "tag": "proxy",
+    "mux": {
+     "concurrency": -1,
+     "enabled": true,
+     "xudpConcurrency": 8,
+     "xudpProxyUDP443": "allow"
+    },
+    "settings": {
+     "vnext": [
+      {
+       "address": "127.0.0.1",
+       "port": 24443,
+       "users": [
+        {
+         "id": "__UUID__",
+         "flow": "",
+         "encryption": "none",
+         "security": "auto",
+         "alterId": 0
+        }
+       ]
+      }
+     ]
+    },
+    "streamSettings": {
+     "security": "tls",
+     "tlsSettings": {
+      "serverName": "boltx.test",
+      "fingerprint": "chrome",
+      "alpn": [
+       "h2",
+       "http/1.1"
+      ],
+      "pinnedPeerCertSha256": "__PIN__"
+     },
+     "network": "xhttp",
+     "xhttpSettings": {
+      "host": "boltx.test",
+      "path": "/TR",
+      "mode": "auto",
+      "extra": {
+       "headers": {},
+       "xmux": {
+        "maxConcurrency": "16-32",
+        "hMaxRequestTimes": "5000-8000",
+        "hMaxReusableSecs": "300-600"
+       },
+       "scMinPostsIntervalMs": 10
+      }
+     }
+    },
+    "protocol": "vless"
+   },
+   {
+    "protocol": "freedom",
+    "tag": "direct"
+   },
+   {
+    "tag": "block",
+    "protocol": "blackhole"
+   }
+  ],
+  "dns": {
+   "servers": [
+    "1.1.1.1",
+    "8.8.8.8"
+   ]
+  },
+  "routing": {
+   "domainStrategy": "IPIfNonMatch",
+   "rules": [
+    {
+     "ip": [
+      "1.1.1.1",
+      "8.8.8.8"
+     ],
+     "outboundTag": "proxy",
+     "port": "53"
+    },
+    {
+     "type": "field",
+     "domain": [
+      "*.ir"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "ip": [
+      "geoip:private"
+     ],
+     "outboundTag": "direct"
+    },
+    {
+     "type": "field",
+     "protocol": [
+      "quic"
+     ],
+     "outboundTag": "block"
+    },
+    {
+     "outboundTag": "proxy",
+     "port": "0-65535"
+    }
+   ]
+  }
+ }
+]

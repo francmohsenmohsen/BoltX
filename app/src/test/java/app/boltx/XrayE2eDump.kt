@@ -27,5 +27,12 @@ class XrayE2eDump {
             blockList = listOf("bad.example"), httpPort = 10899, mux = true, logLevel = "debug", domainStrategy = "IPIfNonMatch")))
         w("socks-upstream", XrayConfig.forSocksUpstream(10870, base))
         w("vless-via-socks", XrayConfig.forLink(vless, base, Dialer.Socks(10870)))
+        // JSON subscription: each element a full config, run as BoltX runs it (flat settings, BoltX's own inbound).
+        val json = app.boltx.data.XrayLinkParser.parseAny(File(out, "json-sub.txt").readText(), "sub")
+        check(json.size == 2) { "JSON subscription fixture: expected 2 profiles, got ${json.size}" }
+        listOf("json-auto", "json-single").zip(json).forEach { (n, s) ->
+            w(n, XrayConfig.forLink(s.raw, base))
+            w("$n-ping", XrayConfig.forPing(s.raw, base)!!)
+        }
     }
 }

@@ -102,6 +102,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** A text/JSON config file picked from storage goes to the same importer. */
+    private val textFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        uri ?: return@registerForActivityResult
+        lifecycleScope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching { contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
+            }
+            onQrText?.invoke(text.orEmpty())
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -132,6 +143,10 @@ class MainActivity : ComponentActivity() {
                             onQrText = onText
                             qrImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         }
+                        override fun pickFile(onText: (String) -> Unit) {
+                            onQrText = onText
+                            textFile.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*"))
+                        }
                         override fun share(text: String) {
                             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
                             startActivity(Intent.createChooser(send, null))
@@ -139,6 +154,7 @@ class MainActivity : ComponentActivity() {
                         override fun openVpnSystemSettings() {
                             runCatching { startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS)) }
                         }
+                        override fun clearXrayLog() { runCatching { BoltVpnService.xrayLogFile(this@MainActivity).writeText("") } }
                         override fun xrayLog(): String = runCatching { BoltVpnService.xrayLogFile(this@MainActivity).readText().takeLast(20000) }.getOrDefault("")
                     },
                 )
@@ -285,7 +301,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        override fun fetch(url: String, onDone: (Result<String>) -> Unit) {
+        override fun fetch(url: String, onDone: (Result<app.boltx.data.Fetched>) -> Unit) {
             lifecycleScope.launch {
                 val r = withContext(Dispatchers.IO) {
                     val direct = runCatching { get(url, null) }
@@ -296,14 +312,15 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        private fun get(url: String, proxy: Proxy?): String {
+        private fun get(url: String, proxy: Proxy?): app.boltx.data.Fetched {
             val c = (if (proxy != null) URL(url).openConnection(proxy) else URL(url).openConnection()) as HttpURLConnection
             c.connectTimeout = 15000; c.readTimeout = 20000
             c.instanceFollowRedirects = true
             c.setRequestProperty("User-Agent", "v2rayNG/1.10.5")
             val code = c.responseCode
             if (code !in 200..299) throw IllegalStateException("HTTP $code")
-            return c.inputStream.bufferedReader().use { it.readText() }.also { c.disconnect() }
+            val headers = c.headerFields.filterKeys { it != null }.mapValues { it.value.firstOrNull().orEmpty() }
+            return app.boltx.data.Fetched(c.inputStream.bufferedReader().use { it.readText() }, headers).also { c.disconnect() }
         }
     }
 }
