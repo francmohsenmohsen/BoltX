@@ -283,7 +283,7 @@ class MainActivity : ComponentActivity() {
     private val jsonPort = java.util.concurrent.atomic.AtomicInteger(0)
 
     /** Full JSON config (balancers, loopback hops) run on its own SOCKS port; the time of a generate_204 through it. */
-    private fun jsonDelay(raw: String, tuning: app.boltx.vpn.XrayTuning): Long {
+    private fun jsonDelay(raw: String, tuning: app.boltx.vpn.XrayTuning, budgetMs: Long): Long {
         val port = 10900 + (jsonPort.getAndIncrement() % 50)
         val ctl = libv2ray.Libv2ray.newCoreController(object : libv2ray.CoreCallbackHandler {
             override fun startup(): Long = 0
@@ -292,10 +292,10 @@ class MainActivity : ComponentActivity() {
         })
         try {
             ctl.startLoop(XrayConfig.forJsonTest(raw, tuning, port), 0)
-            val deadline = System.currentTimeMillis() + 12000
+            val deadline = System.currentTimeMillis() + budgetMs
             var last: Throwable? = null
             while (System.currentTimeMillis() < deadline) { // a balancer settles once its observatory has probed
-                val r = app.boltx.vpn.Probe.check(port, 8000)
+                val r = app.boltx.vpn.Probe.check(port, minOf(8000L, budgetMs).toInt())
                 r.getOrNull()?.let { return it.toLong().coerceAtLeast(1) }
                 last = r.exceptionOrNull(); Thread.sleep(500)
             }
@@ -318,13 +318,10 @@ class MainActivity : ComponentActivity() {
                             gate.withPermit {
                                 // Runs without the VPN: the core dials from BoltX's own process, directly.
                                 val json = app.boltx.data.XrayLinkParser.isJson(srv.raw)
-                                if (json && !XrayConfig.hasUsableProxy(srv.raw)) {
-                                    // Info-only entry (e.g. remaining quota): nothing to test.
-                                    withContext(Dispatchers.Main) { onResult(srv.id, NO_SERVER) }
-                                    return@withPermit
-                                }
+                                // Info-only entries (e.g. remaining quota) point at loopback: one short try, then «—».
+                                val infoOnly = json && !XrayConfig.hasUsableProxy(srv.raw)
                                 val ms = runCatching {
-                                    if (json) jsonGate.withPermit { jsonDelay(srv.raw, tuning) } else {
+                                    if (json) jsonGate.withPermit { jsonDelay(srv.raw, tuning, if (infoOnly) 3000 else 12000) } else {
                                         val cfg = XrayConfig.forPing(srv.raw, tuning) ?: throw IllegalArgumentException("unsupported link")
                                         libv2ray.Libv2ray.measureOutboundDelay(cfg, XrayConfig.TEST_URL)
                                     }
@@ -332,7 +329,8 @@ class MainActivity : ComponentActivity() {
                                     VpnBus.log("delay", "${srv.remark.ifBlank { srv.host }}: ${e.message ?: e.javaClass.simpleName}")
                                 }.getOrDefault(-1L)
                                 if (ms > 0) VpnBus.log("delay", "${srv.remark.ifBlank { srv.host }}: $ms ms")
-                                withContext(Dispatchers.Main) { onResult(srv.id, if (ms <= 0) -1 else ms.toInt()) }
+                                val shown = if (ms > 0) ms.toInt() else if (infoOnly) NO_SERVER else -1
+                                withContext(Dispatchers.Main) { onResult(srv.id, shown) }
                             }
                         }
                     }.awaitAll()

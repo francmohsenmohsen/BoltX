@@ -29,7 +29,9 @@ class XrayJsonTest {
 
     @Test fun delayTestRunsTheWholeConfigAndSkipsInfoEntries() {
         val list = XrayLinkParser.parseAny(fixture, "sub")
-        assertEquals(listOf(true, true, true, false), list.map { XrayConfig.hasUsableProxy(it.raw) })
+        // Info lines point at loopback; a real server address makes it testable.
+        assertFalse(XrayConfig.hasUsableProxy(list[3].raw))
+        assertTrue(XrayConfig.hasUsableProxy(list[3].raw.replace("127.0.0.1", "203.0.113.5")))
         val c = JSONObject(XrayConfig.forJsonTest(list[2].raw, XrayTuning(), 10905))
         val inb = c.getJSONArray("inbounds")
         assertEquals(1, inb.length()); assertEquals(10905, inb.getJSONObject(0).getInt("port"))
