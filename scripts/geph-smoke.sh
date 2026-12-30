@@ -43,18 +43,18 @@ fi
 kill -0 $P 2>/dev/null || { echo "control client died"; cat "$W/dry.log"; exit 1; }
 kill $P; wait $P 2>/dev/null
 crashed "$W/dry.log" && { cat "$W/dry.log"; exit 1; }
-# 2) tunnel client: must stay up for 25 s without crashing.
-python3 -c "import sys;p=sys.argv[1];open(p,'w').write(open(p).read().replace('__SECRET__',sys.argv[2]))" "$W/run.json" "$SECRET"
+# 2) tunnel client: must stay up for 45 s without crashing.
+python3 -c "import sys;p=sys.argv[1];t=open(p).read().replace('__SECRET__',sys.argv[2]);open(p,'w').write(t)" "$W/run.json" "$SECRET"
 "$BIN" --config "$W/run.json" > "$W/run.log" 2>&1 & P=$!
 code=""
-for i in $(seq 1 25); do
+for i in $(seq 1 45); do
   sleep 1; kill -0 $P 2>/dev/null || { wait $P; code=$?; break; }
   if [ -n "$SECRET" ] && [ -z "${via:-}" ]; then
     c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --socks5-hostname 127.0.0.1:18830 https://www.gstatic.com/generate_204 || true)
     [ "$c" = 204 ] && { via=1; echo "traffic through Geph SOCKS: HTTPS 204"; }
   fi
 done
-[ -z "${via:-}" ] && echo "::warning::no traffic through Geph from CI within 25 s (network)"
+[ -z "${via:-}" ] && echo "::warning::no traffic through Geph from CI within 45 s (network)"
 kill $P 2>/dev/null; wait $P 2>/dev/null
 tail -n 15 "$W/run.log" | sed -E 's/[A-Za-z0-9_-]{40,}/<redacted>/g'
 if crashed "$W/run.log" || { [ -n "$code" ] && [ "$code" -ge 128 ]; }; then echo "geph5-client crashed (exit $code)"; exit 1; fi
