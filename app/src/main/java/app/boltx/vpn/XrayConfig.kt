@@ -119,6 +119,10 @@ object XrayConfig {
     const val TEST_URL = "https://www.gstatic.com/generate_204"
 
     fun forLink(raw: String, t: XrayTuning, via: Dialer? = null): String {
+        if (XrayLinkParser.isJson(raw)) {
+            require(via == null) { "a full JSON config cannot be chained" }
+            return forJson(raw, t)
+        }
         val proxy = outboundFromLink(raw, t) ?: throw IllegalArgumentException("unsupported link")
         val extra = mutableListOf<JSONObject>()
         val ss = proxy.optJSONObject("streamSettings")
@@ -155,6 +159,7 @@ object XrayConfig {
 
     /** Config for Libv2ray.measureOutboundDelay: just the proxy outbound(s), no inbounds. */
     fun forPing(raw: String, t: XrayTuning): String? {
+        if (XrayLinkParser.isJson(raw)) return runCatching { jsonPing(raw, t) }.getOrNull()
         outboundFromLink(raw, t) ?: return null
         val cfg = JSONObject(forLink(raw, t.copy(bypassIran = false, blockAds = false)))
         cfg.remove("inbounds")
@@ -179,19 +184,8 @@ object XrayConfig {
             .put("settings", JSONObject().put("firewall", JSONArray().put(JSONObject().put("action", "block")))))
         outbounds.put(JSONObject().put("tag", "dns-out").put("protocol", "dns"))
 
-        val inboundTags = JSONArray().put("socks")
-        val listen = if (t.allowLan) "0.0.0.0" else "127.0.0.1"
-        val sniff = JSONObject().put("enabled", t.sniffing).put("routeOnly", t.routeOnly)
-            .put("destOverride", JSONArray().put("http").put("tls").put("quic"))
-        val inbounds = JSONArray().put(JSONObject()
-            .put("tag", "socks").put("listen", listen).put("port", t.socksPort).put("protocol", "socks")
-            .put("settings", JSONObject().put("auth", "noauth").put("udp", true))
-            .put("sniffing", sniff))
-        if (t.httpPort in 1..65535 && t.httpPort != t.socksPort) {
-            inboundTags.put("http")
-            inbounds.put(JSONObject().put("tag", "http").put("listen", listen).put("port", t.httpPort).put("protocol", "http")
-                .put("sniffing", JSONObject(sniff.toString())))
-        }
+        val inbounds = inbounds(t)
+        val inboundTags = JSONArray().apply { for (i in 0 until inbounds.length()) put(inbounds.getJSONObject(i).getString("tag")) }
 
         // DNS module: remote resolver through the tunnel; Iranian names through the direct resolver.
         val servers = JSONArray().put(t.dnsRemote)
@@ -222,15 +216,91 @@ object XrayConfig {
         }
         if (!t.ipv6) rules.put(JSONObject().put("type", "field").put("ip", JSONArray().put("::/0")).put("outboundTag", "block"))
 
-        val log = JSONObject().put("loglevel", t.logLevel)
-        t.logFile?.let { if (t.logLevel != "none") log.put("error", it) }
         return JSONObject()
-            .put("log", log)
+            .put("log", log(t))
             .put("dns", dns)
             .put("inbounds", inbounds)
             .put("outbounds", outbounds)
             .put("routing", JSONObject().put("domainStrategy", t.domainStrategy).put("rules", rules))
             .toString()
+    }
+
+    private fun log(t: XrayTuning): JSONObject {
+        val log = JSONObject().put("loglevel", t.logLevel)
+        t.logFile?.let { if (t.logLevel != "none") log.put("error", it) }
+        return log
+    }
+
+    /** BoltX's own inbounds: the SOCKS port hev-socks5-tunnel feeds (tag "socks"), plus an optional HTTP port. */
+    private fun inbounds(t: XrayTuning): JSONArray {
+        val listen = if (t.allowLan) "0.0.0.0" else "127.0.0.1"
+        val sniff = JSONObject().put("enabled", t.sniffing).put("routeOnly", t.routeOnly)
+            .put("destOverride", JSONArray().put("http").put("tls").put("quic"))
+        val inbounds = JSONArray().put(JSONObject()
+            .put("tag", "socks").put("listen", listen).put("port", t.socksPort).put("protocol", "socks")
+            .put("settings", JSONObject().put("auth", "noauth").put("udp", true))
+            .put("sniffing", sniff))
+        if (t.httpPort in 1..65535 && t.httpPort != t.socksPort) {
+            inbounds.put(JSONObject().put("tag", "http").put("listen", listen).put("port", t.httpPort).put("protocol", "http")
+                .put("sniffing", JSONObject(sniff.toString())))
+        }
+        return inbounds
+    }
+
+    // ---- full JSON config (imported, or one element of a JSON subscription) ----
+
+    /**
+     * Runs a user's full Xray config as it is (outbounds, balancers, loopback hops, observatory, routing, DNS), with
+     * three changes: legacy "vnext"/"servers" settings become the flat form Xray 26 requires, the config's own
+     * inbounds are replaced by BoltX's SOCKS inbound (the port hev-socks5-tunnel feeds), and the log goes to BoltX.
+     */
+    fun forJson(raw: String, t: XrayTuning): String {
+        val cfg = JSONObject(raw)
+        cfg.remove("remarks")
+        val outs = cfg.optJSONArray("outbounds") ?: throw IllegalArgumentException("config has no outbounds")
+        for (i in 0 until outs.length()) outs.optJSONObject(i)?.let { flatten(it, t) }
+        cfg.put("inbounds", inbounds(t))
+        cfg.put("log", log(t))
+        return cfg.toString()
+    }
+
+    /** Delay-test config for a full JSON config: its first proxy outbound first (plus the rest for dialer chains), no inbounds/routing. */
+    private fun jsonPing(raw: String, t: XrayTuning): String? {
+        val cfg = JSONObject(forJson(raw, t))
+        val outs = cfg.getJSONArray("outbounds")
+        val proxy = XrayLinkParser.firstProxy(cfg) ?: return null
+        cfg.put("outbounds", JSONArray(listOf(proxy) + (0 until outs.length()).map { outs.getJSONObject(it) }.filter { it !== proxy }))
+        listOf("inbounds", "routing", "dns", "observatory", "burstObservatory").forEach { cfg.remove(it) }
+        return cfg.toString()
+    }
+
+    /** Legacy nested outbound settings -> Xray 26's flat settings; "allowInsecure" -> certificate pin (as for links). */
+    private fun flatten(o: JSONObject, t: XrayTuning) {
+        o.remove("mux") // ignored by Xray 26; multiplexing lives in settings.multiplex
+        val proto = o.optString("protocol")
+        val st = o.optJSONObject("settings")
+        if (st != null) {
+            val legacy = st.optJSONArray("vnext") ?: st.optJSONArray("servers")
+            val first = legacy?.optJSONObject(0)
+            if (first != null && proto in setOf("vless", "vmess", "trojan", "shadowsocks", "socks", "http")) {
+                st.remove("vnext"); st.remove("servers")
+                val users = first.optJSONArray("users")
+                first.keys().forEach { k -> if (k != "users") st.put(k, first.get(k)) }
+                users?.optJSONObject(0)?.let { u -> u.keys().forEach { k -> st.put(k, u.get(k)) } }
+                st.remove("alterId")
+                if (proto == "vless") st.remove("security")
+                if (st.optString("flow", "x").isEmpty()) st.remove("flow")
+            }
+        }
+        val tls = o.optJSONObject("streamSettings")?.optJSONObject("tlsSettings") ?: return
+        if (tls.has("allowInsecure")) {
+            val insecure = tls.optBoolean("allowInsecure")
+            tls.remove("allowInsecure")
+            if ((insecure || t.allowInsecure) && !tls.has("pinnedPeerCertSha256") && st != null) {
+                val host = st.optString("address"); val port = st.optInt("port", 443)
+                t.pinCert?.invoke(host, port, tls.optString("serverName").ifBlank { host })?.let { tls.put("pinnedPeerCertSha256", it) }
+            }
+        }
     }
 
     /** WireGuard outbound for WARP; with noise, its UDP is sent through a freedom outbound that adds junk packets. */

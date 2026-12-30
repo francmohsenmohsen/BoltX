@@ -173,6 +173,7 @@ class BoltVpnService : VpnService() {
         detail("Xray")
         if (tryXray(XrayConfig.forLink(link, c.tuning), c.timeoutMs, c)) return Win("xray")
         if (!step.optBoolean("fallback") || !alive(c.gen)) return null
+        if (app.boltx.data.XrayLinkParser.isJson(link)) { VpnBus.log("xray", "full JSON config: no WARP retry (it has its own outbounds)"); return null }
         VpnBus.log("xray", "direct timed out; retrying through WARP")
         VpnBus.set { it.copy(via = "warp") }
         val dialer = if (c.w("method", "wireguard") == "wireguard") {

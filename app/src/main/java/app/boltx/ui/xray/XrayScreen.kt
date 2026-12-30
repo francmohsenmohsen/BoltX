@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SettingsEthernet
@@ -161,6 +162,7 @@ fun XrayScreen(state: AppState, platform: Platform) {
                     MenuItem(Icons.Rounded.Link, s("add_sub")) { addMenu = false; dialog = Dialog.AddSub }
                     MenuItem(Icons.Rounded.QrCodeScanner, s("scan_qr")) { addMenu = false; platform.scanQr { import(it) } }
                     MenuItem(Icons.Rounded.Image, s("qr_image")) { addMenu = false; platform.qrFromImage { if (it.isBlank()) toast = msgNone else import(it) } }
+                    MenuItem(Icons.Rounded.Description, s("import_file")) { addMenu = false; platform.pickFile { if (it.isBlank()) toast = msgNone else import(it) } }
                 }
             }
             Box {
@@ -215,6 +217,11 @@ fun XrayScreen(state: AppState, platform: Platform) {
             Chip("${s("all")} ${state.xrayServers.size}", group == null) { group = null }
             subs.forEach { sub -> Chip("$sub ${state.xrayServers.count { it.subscription == sub }}", group == sub) { group = sub } }
             if (manualCount > 0 || subs.isEmpty()) Chip("${s("manual")} $manualCount", group == "") { group = "" }
+        }
+
+        // What the selected subscription's provider reports (profile-title, subscription-userinfo), when it does.
+        state.subscriptions.firstOrNull { it.name == group }?.let { sub -> subInfoLine(sub, s("sub_quota"), s("sub_expires")) }?.let { line ->
+            T(line, color = BX.Muted, size = 11.sp, maxLines = 2, modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp))
         }
 
         AnimatedVisibility(toast != null || state.testing || state.updatingSubs, enter = fadeIn(), exit = fadeOut()) {
@@ -506,4 +513,19 @@ private fun ConfirmDialog(text: String, onDismiss: () -> Unit, onYes: () -> Unit
     BxDialog(s("delete"), onDismiss, s("delete"), onConfirm = onYes, danger = true) {
         T(text, color = BX.Muted, size = 13.sp, maxLines = 4)
     }
+}
+
+private fun gb(b: Long) = String.format(java.util.Locale.US, "%.2f GB", b / 1073741824.0)
+
+/** "title · 6.40 / 27.99 GB · expires 2027-03-01", or null when the provider sent none of it. */
+internal fun subInfoLine(sub: app.boltx.data.Subscription, quota: String, expires: String): String? {
+    val parts = mutableListOf<String>()
+    if (sub.title.isNotBlank()) parts += sub.title
+    when {
+        sub.used >= 0 && sub.total > 0 -> parts += "$quota ${gb(sub.used)} / ${gb(sub.total)}"
+        sub.used >= 0 -> parts += "$quota ${gb(sub.used)}"
+    }
+    // Expiry in seconds; values past 2100 mean "no expiry" in practice.
+    if (sub.expire in 1..4_102_444_800L) parts += "$expires " + java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(sub.expire * 1000))
+    return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
 }

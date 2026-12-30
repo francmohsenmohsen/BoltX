@@ -35,27 +35,39 @@ object VpnBus {
 
     fun set(transform: (Status) -> Status) { status.value = transform(status.value) }
 
-    // ---- logs (Settings → Logs) ----
+    // ---- logs (Settings → Logs): one log per core ----
+
+    /** The separate logs shown as tabs in Settings → Logs. */
+    enum class Channel { XRAY, WARP, LANTERN, APP }
+
+    /** Which log a line's tag belongs to. */
+    fun channelOf(tag: String): Channel = when (tag.lowercase()) {
+        "xray", "xray-log", "delay" -> Channel.XRAY
+        "warp", "usque", "masque" -> Channel.WARP
+        "lantern" -> Channel.LANTERN
+        else -> Channel.APP
+    }
 
     private const val MAX = 600
-    private val lines = ArrayDeque<String>()
+    private val lines = Channel.values().associateWith { ArrayDeque<String>() }
     private val fmt = SimpleDateFormat("HH:mm:ss", Locale.US)
     val logVersion = MutableStateFlow(0L)
 
     fun log(tag: String, msg: String) {
         val line = "${fmt.format(Date())} [$tag] ${msg.take(400)}"
+        val q = lines.getValue(channelOf(tag))
         synchronized(lines) {
-            lines.addLast(line)
-            while (lines.size > MAX) lines.removeFirst()
+            q.addLast(line)
+            while (q.size > MAX) q.removeFirst()
         }
         logVersion.value = logVersion.value + 1
-        android.util.Log.i("BoltX", line)
+        runCatching { android.util.Log.i("BoltX", line) }
     }
 
-    fun logText(): String = synchronized(lines) { lines.joinToString("\n") }
+    fun logText(channel: Channel): String = synchronized(lines) { lines.getValue(channel).joinToString("\n") }
 
-    fun clearLog() {
-        synchronized(lines) { lines.clear() }
+    fun clearLog(channel: Channel) {
+        synchronized(lines) { lines.getValue(channel).clear() }
         logVersion.value = logVersion.value + 1
     }
 }

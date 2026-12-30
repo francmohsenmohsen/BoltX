@@ -24,6 +24,7 @@ object XrayLinkParser {
     fun parseAny(text: String, subscription: String? = null): List<XrayServer> {
         val trimmed = text.trim().removePrefix("\uFEFF")
         if (trimmed.isEmpty()) return emptyList()
+        if (trimmed.startsWith("{") || trimmed.startsWith("[")) parseJsonConfigs(trimmed, subscription).let { if (it.isNotEmpty()) return it }
         val direct = splitLinks(trimmed).mapNotNull { parseLine(it, subscription) }
         if (direct.isNotEmpty()) return direct
         // Maybe a base64 subscription body.
@@ -44,6 +45,7 @@ object XrayLinkParser {
     /** The link with its remark replaced (vmess keeps it inside the JSON as "ps"). */
     fun withRemark(raw: String, remark: String): String {
         if (remark.isBlank()) return raw
+        if (isJson(raw)) return runCatching { org.json.JSONObject(raw).put("remarks", remark).toString() }.getOrDefault(raw)
         if (raw.startsWith("vmess://", true)) {
             val json = b64(raw.substringAfter("://").substringBefore('#')) ?: return raw
             return runCatching {
@@ -56,6 +58,7 @@ object XrayLinkParser {
 
     /** What makes two links the same server, ignoring the remark. */
     fun identity(raw: String): String {
+        if (isJson(raw)) return runCatching { org.json.JSONObject(raw).apply { remove("remarks") }.toString() }.getOrDefault(raw)
         if (raw.startsWith("vmess://", true)) {
             val json = b64(raw.substringAfter("://").substringBefore('#')) ?: return raw
             return runCatching { org.json.JSONObject(json).apply { remove("ps") }.toString() }.getOrDefault(raw)
@@ -69,10 +72,59 @@ object XrayLinkParser {
             line.startsWith("trojan://", true) -> parseUriStyle(line, "TROJAN", subscription)
             line.startsWith("vmess://", true) -> parseVmess(line, subscription)
             line.startsWith("ss://", true) -> parseSs(line, subscription)
+            isJson(line) -> parseJsonConfig(org.json.JSONObject(line), subscription)
             else -> null
         }
     } catch (_: Exception) {
         null
+    }
+
+    /** A full Xray JSON config (one profile) rather than a share link. */
+    fun isJson(raw: String) = raw.trimStart().startsWith("{")
+
+    private val proxyProtocols = setOf("vless", "vmess", "trojan", "shadowsocks", "socks", "http", "wireguard", "hysteria")
+
+    /** A full Xray config, or an array of them (a JSON subscription): one profile per config, named by "remarks". */
+    fun parseJsonConfigs(text: String, subscription: String?): List<XrayServer> = try {
+        // One config, an array of them, or several configs back to back (e.g. an exported group, one per line).
+        val tok = org.json.JSONTokener(text)
+        val items = mutableListOf<org.json.JSONObject>()
+        while (tok.nextClean() != 0.toChar()) {
+            tok.back()
+            when (val v = tok.nextValue()) {
+                is org.json.JSONArray -> (0 until v.length()).mapNotNullTo(items) { v.optJSONObject(it) }
+                is org.json.JSONObject -> items += v
+            }
+        }
+        items.mapNotNull { runCatching { parseJsonConfig(it, subscription) }.getOrNull() }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    /** The first proxy outbound of a JSON config, or null when it has none. */
+    fun firstProxy(cfg: org.json.JSONObject): org.json.JSONObject? {
+        val outs = cfg.optJSONArray("outbounds") ?: return null
+        return (0 until outs.length()).mapNotNull { outs.optJSONObject(it) }.firstOrNull { it.optString("protocol") in proxyProtocols }
+    }
+
+    private fun parseJsonConfig(cfg: org.json.JSONObject, sub: String?): XrayServer? {
+        val proxy = firstProxy(cfg) ?: return null
+        val st = proxy.optJSONObject("settings") ?: org.json.JSONObject()
+        val legacy = st.optJSONArray("vnext") ?: st.optJSONArray("servers")
+        val ep = legacy?.optJSONObject(0) ?: st
+        var host = ep.optString("address"); var port = ep.optInt("port")
+        if (host.isBlank()) st.optJSONArray("peers")?.optJSONObject(0)?.optString("endpoint")?.let { e ->
+            host = e.substringBeforeLast(':').trim('[', ']'); port = e.substringAfterLast(':').toIntOrNull() ?: 0
+        }
+        val ss = proxy.optJSONObject("streamSettings")
+        val remark = cfg.optString("remarks").ifBlank { host }
+        val proto = proxy.optString("protocol").let { if (it == "shadowsocks") "SS" else it.uppercase() }
+        return XrayServer(
+            id = "JSON-$host-$port-${remark.hashCode()}",
+            protocol = proto, remark = remark, host = host, port = port,
+            network = ss?.optString("network")?.ifBlank { null } ?: "tcp", security = ss?.optString("security")?.ifBlank { null } ?: "none",
+            countryCode = guessCountry(remark), subscription = sub, raw = cfg.toString(),
+        )
     }
 
     private fun splitFragment(s: String): Pair<String, String> {
