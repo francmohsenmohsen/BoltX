@@ -229,7 +229,7 @@ private fun BxSlider(value: Float, range: ClosedFloatingPointRange<Float>, steps
     Slider(
         value = value, onValueChange = onChange, valueRange = range, steps = steps, onValueChangeFinished = onDone,
         colors = SliderDefaults.colors(
-            thumbColor = BX.Text, activeTrackColor = BX.Text, inactiveTrackColor = BX.GlassStrong,
+            thumbColor = if (Look.isNoir) BX.Text else BX.Turquoise, activeTrackColor = if (Look.isNoir) BX.Text else BX.Turquoise, inactiveTrackColor = BX.GlassStrong,
             activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent,
         ),
     )
@@ -388,7 +388,7 @@ private fun PageAnimCard(current: PageAnim, speed: Float) {
             }
         }
         Divider()
-        Title(tr("سرعت انیمیشن", "Animation speed")) { T("\u200E${"%.2f".format(java.util.Locale.US, pendingSpeed).trimEnd('0').trimEnd('.')}×", color = BX.Muted, size = 15.sp) }
+        Title(tr("سرعت انیمیشن", "Animation speed")) { T("\u200E${"%.2f".format(java.util.Locale.US, pendingSpeed).trimEnd('0').trimEnd('.')}×\u200E", color = BX.Muted, size = 15.sp) }
         BxSlider(pendingSpeed, 0.5f..2f, 5, onChange = { pendingSpeed = it }, onDone = { Look.update { it.copy(animSpeed = Appearance.clampSpeed(pendingSpeed)) } })
     }
 }
