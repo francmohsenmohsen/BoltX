@@ -12,11 +12,13 @@ object Plan {
         addAll(listOf("auto", "xray", "warp"))
         if (lanternShipped) add("lantern")
         if (gephShipped) add("geph")
+        if (foxxShipped) add("mozilla")
     }
 
     /** Set at startup from the native library dir (the Lantern core is optional in the build). */
     @Volatile var lanternShipped: Boolean = false
     @Volatile var gephShipped: Boolean = false
+    @Volatile var foxxShipped: Boolean = false
 
     sealed interface Result {
         data class Ok(val json: String) : Result
@@ -36,11 +38,12 @@ object Plan {
 
     /**
      * Which cores' settings go into the plan: the steps' own cores, plus WARP only where the user switched on a
-     * WARP option of the chosen core itself (Xray's «fallback via WARP»).
+     * WARP option of the chosen core itself (Xray's «fallback via WARP», Foxx's «WARP mode»).
      */
-    fun settingsFor(steps: List<String>, xrayWarpFallback: Boolean): Set<String> = buildSet {
+    fun settingsFor(steps: List<String>, xrayWarpFallback: Boolean, foxxWarpMode: Boolean = false): Set<String> = buildSet {
         addAll(steps)
         if ("xray" in steps && xrayWarpFallback) add("warp")
+        if ("mozilla" in steps && foxxWarpMode) add("warp")
     }
 
     fun build(state: AppState, coreId: String): Result {
@@ -59,7 +62,7 @@ object Plan {
             steps.put(s)
         }
         val timeout = (values(state, "auto")["timeout"]?.toIntOrNull() ?: 12).coerceIn(4, 120)
-        val use = settingsFor(ids, fallback)
+        val use = settingsFor(ids, fallback, values(state, "mozilla")["warpMode"] == "true")
         val plan = JSONObject()
             .put("steps", steps)
             .put("launched", coreId)
@@ -77,6 +80,7 @@ object Plan {
         }
         if ("lantern" in use) plan.put("lantern", JSONObject(values(state, "lantern")))
         if ("geph" in use) plan.put("geph", JSONObject(values(state, "geph")))
+        if ("mozilla" in use) plan.put("foxx", JSONObject(values(state, "mozilla")))
         return Result.Ok(plan.toString())
     }
 }

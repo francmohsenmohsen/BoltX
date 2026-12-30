@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Plan.lanternShipped = File(applicationInfo.nativeLibraryDir, "libboltxlantern.so").exists()
         Plan.gephShipped = File(applicationInfo.nativeLibraryDir, "libgeph5.so").exists()
+        Plan.foxxShipped = File(applicationInfo.nativeLibraryDir, "libfoxx.so").exists()
         val state = vm.state
         state.engine = object : Engine {
             override fun connect(coreId: String) = startVpn(coreId)
@@ -239,6 +240,7 @@ class MainActivity : ComponentActivity() {
             "geph/refreshServers" -> gephRefresh()
             "geph/guestLogin" -> gephRefresh(signUpOnly = true)
             "geph/logout" -> if (gephBusy == null) { Geph(this).signOut(); VpnBus.log("geph", "signed out: saved account cleared") }
+            "mozilla/panel" -> startActivity(Intent(this, FoxxPanelActivity::class.java))
             "warp/resetAccount" -> { Masque(this).resetAccount(); getSharedPreferences("warp", MODE_PRIVATE).edit().clear().apply() }
         }
         refreshCoreInfo()

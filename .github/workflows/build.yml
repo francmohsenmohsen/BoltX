@@ -45,9 +45,10 @@ jobs:
             app/libs
             app/src/main/jniLibs
             .natives/geph5-host
+            .natives/foxx-host
           key: natives-v2-${{ hashFiles('scripts/fetch-natives.sh', 'native/**') }}
 
-      - name: Fetch / build native cores (Xray AAR, hev-socks5-tunnel, usque, Lantern, Geph5)
+      - name: Fetch / build native cores (Xray AAR, hev-socks5-tunnel, usque, Lantern, Geph5, Foxx)
         run: scripts/fetch-natives.sh
 
       # Saved right away so a later Kotlin failure does not force the slow Go builds again.
@@ -59,6 +60,7 @@ jobs:
             app/libs
             app/src/main/jniLibs
             .natives/geph5-host
+            .natives/foxx-host
           key: natives-v2-${{ hashFiles('scripts/fetch-natives.sh', 'native/**') }}
 
       - name: Release signing from secrets
@@ -89,6 +91,9 @@ jobs:
       - name: Geph5 smoke test (generated config in the pinned geph5-client; crash = fail)
         run: scripts/geph-smoke.sh
 
+      - name: Foxx smoke test (Arman core launcher starts, panel answers its local token; crash = fail)
+        run: scripts/foxx-smoke.sh
+
       - name: Assemble release
         run: gradle --no-daemon :app:assembleRelease
 
@@ -110,6 +115,7 @@ jobs:
           unzip -l dist/BoltX-${VERSION_NAME}-arm64-v8a.apk | grep 'lib/arm64-v8a/libusque.so'
           unzip -l dist/BoltX-${VERSION_NAME}-arm64-v8a.apk | grep 'lib/arm64-v8a/libboltxlantern.so'
           unzip -l dist/BoltX-${VERSION_NAME}-arm64-v8a.apk | grep 'lib/arm64-v8a/libgeph5.so'
+          unzip -l dist/BoltX-${VERSION_NAME}-arm64-v8a.apk | grep 'lib/arm64-v8a/libfoxx.so'
 
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
 
@@ -120,7 +126,7 @@ jobs:
           name: BoltX ${{ env.VERSION_NAME }} (build ${{ github.run_number }})
           prerelease: true
           body: |
-            BoltX ${{ env.VERSION_NAME }} build ${{ github.run_number }} — Geph5 core (official open-source Geph client): a free Geph account is created automatically on first use with Geph's own sign-up, and the free exit servers load in Geph's settings with ping (Auto lets Geph pick). New Geph tab in Settings → Logs. Fix: delay test of JSON profiles with balancers / loopback hops (auto profiles) now runs the whole config and fetches generate_204 through it instead of failing with "read/write on closed pipe"; info-only entries (e.g. remaining quota) show "—".
+            BoltX ${{ env.VERSION_NAME }} build ${{ github.run_number }} — Strict core selection: the core you pick is the only core Connect starts (no fallback or mixing; a failure is shown and logged in that core's tab); «هوشمند» runs the auto order only when you pick it. Home card: connected core (and which core won in Smart), real ping, exit country/IP, server, duration, download/upload. WARP: every endpoint gets a 10–15 s real-data check, the next endpoint is tried, 60 s in all then a clear failure (never stuck «connecting»); scan modes توربو/متعادل/کامل/مخفی/تضمینی in Cloudflare's WARP ranges, IPv4/IPv6/both, MTU 1420, obfuscation levels (default on). Geph is «گپ»: guest sign-in, sign-out/switch account, exit list by country with flag and ping. New: Foxx core (Mozilla's Firefox VPN network through the open-source Arman VPN core): sign in with your own Firefox account in Foxx's panel; optional WARP mode; Foxx log tab.
             arm64-v8a: most modern phones. armeabi-v7a: older 32-bit phones. universal: any device.
           files: |
             dist/*.apk

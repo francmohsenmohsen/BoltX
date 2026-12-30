@@ -202,6 +202,15 @@ object CoreSettingsSchema {
         Field("refreshServers", FieldKind.Action, L("به‌روزرسانی فهرست کشورها و پینگ", "Refresh countries and ping")),
     )
 
+    // ------------------------------------------------------------------ Foxx (Arman VPN core: Mozilla's VPN network)
+
+    private val foxx = listOf(
+        Field("panel", FieldKind.Action, L("حساب‌ها، ورود، سرورها و تنظیمات", "Accounts, sign-in, servers and settings"),
+            L("ورود با حساب فایرفاکس خودتان؛ حساب‌ها و سهمیه، سرورها با پینگ، انتقال، فرگمنت، رله، DNS و MTU", "Sign in with your own Firefox account; accounts and quota, servers with ping, transport, fragment, relay, DNS, MTU")),
+        Field("warpMode", FieldKind.Toggle, L("حالت وارپ", "WARP mode"),
+            L("اتصال به سرورهای موزیلا از داخل وارپ (با تنظیمات هسته وارپ: SNI، اندپوینت، HTTP/2 یا 3، فرگمنت، نسخه IP، MTU)", "Reach Mozilla's servers through WARP (with the WARP core's settings: SNI, endpoint, HTTP/2 or 3, fragment, IP version, MTU)"), "false"),
+    )
+
     // ------------------------------------------------------------------ Auto
 
     private val autoOrder = listOf(
@@ -224,6 +233,7 @@ object CoreSettingsSchema {
         "warp" -> warp
         "lantern" -> lantern
         "geph" -> geph
+        "mozilla" -> foxx
         else -> emptyList()
     }
 

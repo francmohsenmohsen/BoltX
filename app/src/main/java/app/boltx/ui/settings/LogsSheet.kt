@@ -120,6 +120,7 @@ private fun channelName(ch: VpnBus.Channel) = when (ch) {
     VpnBus.Channel.WARP -> "WARP"
     VpnBus.Channel.LANTERN -> "Lantern"
     VpnBus.Channel.GEPH -> if (LocalLang.current == Lang.FA) "گپ" else "Geph"
+    VpnBus.Channel.FOXX -> "Foxx"
     VpnBus.Channel.APP -> s("log_app")
 }
 
