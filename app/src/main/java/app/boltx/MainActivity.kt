@@ -181,24 +181,52 @@ class MainActivity : ComponentActivity() {
         }
         if (Plan.gephShipped) {
             val g = Geph(this)
-            val fa = g.exits(true).toMap(); val en = g.exits(false)
-            state.dynamicOptions["geph/exit"] = listOf(Opt("", L("خودکار", "Auto"))) + en.map { (h, label) -> Opt(h, L(fa[h] ?: label, label)) }
-            if (gephBusy == null) state.coreInfo["geph/refreshServers"] = if (en.isEmpty()) "—" else en.size.toString()
+            val faRows = g.exitCountries(true).toMap(); val en = g.exitCountries(false)
+            state.dynamicOptions["geph/exit"] = listOf(Opt("", L("خودکار (بهترین خروجی)", "Auto (best exit)"))) + en.map { (cc, label) -> Opt(cc, L(faRows[cc] ?: label, label)) }
+            if (gephBusy == null) {
+                state.coreInfo["geph/refreshServers"] = if (en.isEmpty()) "—" else en.size.toString()
+                val fa = state.lang == Lang.FA
+                state.coreInfo["geph/account"] = if (g.hasAccount) (if (fa) "حساب گپ ذخیره شده ✅" else "Geph account saved ✅") else (if (fa) "حساب ندارد" else "No account")
+                state.coreInfo.remove("geph/guestLogin")
+            }
         }
     }
 
     @Volatile private var gephBusy: Thread? = null
 
-    /** Geph: free sign-up if needed, then the free exit list with pings, in the background (not while Geph is connected). */
-    private fun gephRefresh() {
+    /**
+     * Geph in the background (not while Geph is connected): [signUpOnly] = «ورود مهمان گپ» (Geph's own free sign-up,
+     * then the exit list); otherwise the free exit list with pings (signing up first if there is no account yet).
+     */
+    private fun gephRefresh(signUpOnly: Boolean = false) {
         if (!Plan.gephShipped || gephBusy != null) return
-        if (VpnBus.status.value.coreId == "geph" && VpnBus.status.value.state != app.boltx.data.ConnState.Idle) return
         val state = vm.state
+        if (VpnBus.status.value.coreId == "geph" && VpnBus.status.value.state != app.boltx.data.ConnState.Idle) {
+            state.coreInfo["geph/guestLogin"] = if (state.lang == Lang.FA) "اول قطع کنید" else "Disconnect first"
+            return
+        }
+        val infoKey = if (signUpOnly) "geph/guestLogin" else "geph/refreshServers"
         gephBusy = Thread {
-            runCatching { Geph(this).refreshExits(10851) { msg -> runOnUiThread { state.coreInfo["geph/refreshServers"] = msg.removePrefix("Geph · ") } } }
-                .onFailure { VpnBus.log("geph", "exit list: ${it.message}") }
+            val g = Geph(this)
+            val show: (String) -> Unit = { msg -> runOnUiThread { state.coreInfo[infoKey] = msg.removePrefix("Geph · ") } }
+            val r = runCatching {
+                if (signUpOnly) {
+                    val had = g.hasAccount
+                    g.ensureAccount(10851, show)
+                    VpnBus.log("geph", if (had) "guest sign-in: saved account kept" else "guest sign-in: free account created")
+                    runCatching { g.refreshExits(10851, show) }.onFailure { VpnBus.log("geph", "exit list: ${it.message}") }
+                } else g.refreshExits(10851, show)
+            }
+            r.onFailure { VpnBus.log("geph", (if (signUpOnly) "guest sign-in: " else "exit list: ") + it.message) }
             gephBusy = null
-            runOnUiThread { refreshCoreInfo() }
+            runOnUiThread {
+                refreshCoreInfo()
+                val fa = state.lang == Lang.FA
+                state.coreInfo[infoKey] = r.fold(
+                    { if (signUpOnly) (if (fa) "انجام شد ✅" else "Done ✅") else Geph(this).exitCountries(false).size.toString() },
+                    { (if (fa) "ناموفق: " else "Failed: ") + (it.message ?: "error").take(60) },
+                )
+            }
         }.apply { isDaemon = true }
         gephBusy?.start()
     }
@@ -207,9 +235,10 @@ class MainActivity : ComponentActivity() {
         when ("$core/$key") {
             "warp/forgetRoutes" -> LearnedRoutes(this).clear("warp")
             "lantern/resetLantern" -> Lantern(this).resetAccount()
-            "geph/_open" -> if (Plan.gephShipped && !Geph(this).hasExits) gephRefresh()
+            "geph/_open" -> if (Plan.gephShipped && Geph(this).hasAccount && !Geph(this).hasExits) gephRefresh()
             "geph/refreshServers" -> gephRefresh()
-            "geph/resetGeph" -> Geph(this).resetAccount()
+            "geph/guestLogin" -> gephRefresh(signUpOnly = true)
+            "geph/logout" -> if (gephBusy == null) { Geph(this).signOut(); VpnBus.log("geph", "signed out: saved account cleared") }
             "warp/resetAccount" -> { Masque(this).resetAccount(); getSharedPreferences("warp", MODE_PRIVATE).edit().clear().apply() }
         }
         refreshCoreInfo()
@@ -252,6 +281,9 @@ class MainActivity : ComponentActivity() {
                 state.connectDetail = if (st.state == ConnState.Connecting) st.detail else null
                 state.connectedRoute = if (st.state == ConnState.Connected) st.route else null
                 state.connectMs = if (st.state == ConnState.Connected) st.connectMs else null
+                state.connectedAt = if (st.state == ConnState.Connected) st.connectedAt else 0L
+                state.rxTotal = if (st.state == ConnState.Connected) st.rxBytes else 0L
+                state.txTotal = if (st.state == ConnState.Connected) st.txBytes else 0L
                 if (st.state != lastState) { lastState = st.state; refreshCoreInfo() }
                 if (st.state == ConnState.Idle) {
                     state.livePing = 0; state.exitIp = null; state.liveCountry = null; state.speedHistory.clear()

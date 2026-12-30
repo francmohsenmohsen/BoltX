@@ -22,7 +22,7 @@ object Scanner {
     data class Hit(val host: String, val port: Int, val sni: String, val ms: Long)
 
     val MASQUE_PORTS = listOf(443, 500, 1701, 4500, 4443, 8443, 8095)
-    private val WG_PORTS = listOf(2408, 500, 1701, 4500, 878, 894, 908, 2371, 4233, 8854)
+    val WG_PORTS = listOf(2408, 500, 1701, 4500, 878, 894, 908, 4198, 2371, 4233, 8854)
 
     private fun budget(intensity: String, fast: Int, balanced: Int, deep: Int) =
         when (intensity) { "fast" -> fast; "deep" -> deep; else -> balanced }
@@ -62,15 +62,32 @@ object Scanner {
         return MASQUE_PORTS.flatMap { p -> hosts.map { it to p } }.take(n)
     }
 
-    /** WireGuard endpoints: random addresses of WARP's WireGuard pools on its UDP ports. */
-    fun wgCandidates(intensity: String, rnd: Random = Random.Default): List<Pair<String, Int>> {
-        val n = budget(intensity, 4, 8, 16)
-        val pools = listOf("162.159.192", "162.159.193", "162.159.195", "188.114.96", "188.114.97", "188.114.98", "188.114.99")
+    /** WireGuard endpoints of WARP's published pools (IPv4 162.159.192-195.0/24, 188.114.96-99.0/24; IPv6 2606:4700:d0/d1::/48). */
+    fun wgCandidates(mode: String, ipVersion: String = "v4", rnd: Random = Random.Default): List<Pair<String, Int>> {
+        val m = WarpScanMode.of(mode)
+        val n = m.candidates
+        val v4pools = listOf("162.159.192", "162.159.193", "162.159.195", "188.114.96", "188.114.97", "188.114.98", "188.114.99")
+        fun v4(): Pair<String, Int> = "${v4pools[rnd.nextInt(v4pools.size)]}.${rnd.nextInt(1, 255)}" to WG_PORTS[rnd.nextInt(WG_PORTS.size)]
+        fun v6(): Pair<String, Int> = "2606:4700:${if (rnd.nextBoolean()) "d0" else "d1"}::${Integer.toHexString(rnd.nextInt(1, 0xffff))}:${Integer.toHexString(rnd.nextInt(1, 0xffff))}" to WG_PORTS[rnd.nextInt(WG_PORTS.size)]
+        fun fill(out: LinkedHashSet<Pair<String, Int>>, size: Int, gen: () -> Pair<String, Int>) {
+            var guard = 0
+            while (out.size < size && guard++ < size * 20) out += gen()
+        }
         val out = LinkedHashSet<Pair<String, Int>>()
-        out += "engage.cloudflareclient.com" to 2408
-        var guard = 0
-        while (out.size < n && guard++ < n * 20) out += "${pools[rnd.nextInt(pools.size)]}.${rnd.nextInt(1, 255)}" to WG_PORTS[rnd.nextInt(WG_PORTS.size)]
+        when (ipVersion) {
+            // IPv6 first; IPv4 follows automatically when IPv6 does not answer on this network.
+            "v6" -> { out += "2606:4700:d0::a29f:c001" to 2408; fill(out, n, ::v6); val v6n = out.size; out += "engage.cloudflareclient.com" to 2408; fill(out, v6n + n, ::v4) }
+            "both" -> { out += "engage.cloudflareclient.com" to 2408; out += "2606:4700:d0::a29f:c001" to 2408; var i = 0; fill(out, n) { if (i++ % 2 == 0) v4() else v6() } }
+            else -> { out += "engage.cloudflareclient.com" to 2408; fill(out, n, ::v4) }
+        }
         return out.toList()
+    }
+
+    /** MASQUE scans keep their three intensities; the WARP scan modes map onto them. */
+    fun masqueIntensity(mode: String): String = when (mode) {
+        "turbo", "stealth", "fast" -> "fast"
+        "full", "guaranteed", "deep" -> "deep"
+        else -> "balanced"
     }
 
     /**

@@ -80,7 +80,7 @@ jobs:
           fi
 
       - name: Unit tests (link parser, Xray config, X25519)
-        run: gradle --no-daemon :app:testDebugUnitTest --tests 'app.boltx.XrayLinkParserTest' --tests 'app.boltx.XrayConfigTest' --tests 'app.boltx.XrayJsonTest' --tests 'app.boltx.ScannerTest' --tests 'app.boltx.GephConfigTest'
+        run: gradle --no-daemon :app:testDebugUnitTest --tests 'app.boltx.XrayLinkParserTest' --tests 'app.boltx.XrayConfigTest' --tests 'app.boltx.XrayJsonTest' --tests 'app.boltx.ScannerTest' --tests 'app.boltx.GephConfigTest' --tests 'app.boltx.CoreSelectionTest' --tests 'app.boltx.WarpEndpointTest'
 
       - name: Xray end-to-end (generated configs run in the shipped Patt core, real traffic through them)
         run: scripts/xray-e2e.sh

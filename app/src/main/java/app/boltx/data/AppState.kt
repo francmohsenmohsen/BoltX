@@ -36,7 +36,7 @@ object Cores {
         Core("proton", "پروتون", "Proton", "Pr"),
         Core("windscribe", "ویندسکرایب", "Windscribe", "Ws"),
         Core("mozilla", "فاکس", "FoxVPN", "F"),
-        Core("geph", "جف", "Geph", "G"),
+        Core("geph", "گپ", "Geph", "G"),
         Core("openrung", "اوپن‌رانگ", "OpenRung", "OR"),
         Core("urnetwork", "یو‌آر‌نتورک", "URnetwork", "UR"),
         Core("belnet", "بل‌نت", "BelNet", "B"),
@@ -165,6 +165,10 @@ class AppState(
     var connectDetail by mutableStateOf<String?>(null)
     var connectedRoute by mutableStateOf<String?>(null)
     var connectMs by mutableStateOf<Long?>(null)
+    /** When the connection came up (0 = unknown), and bytes down / up through the tunnel since then. */
+    var connectedAt by mutableStateOf(0L)
+    var rxTotal by mutableStateOf(0L)
+    var txTotal by mutableStateOf(0L)
     /** Last connect problem or notice to show under the orb (Persian/English already resolved by the caller). */
     var notice by mutableStateOf<String?>(null)
     var engine: Engine? = null

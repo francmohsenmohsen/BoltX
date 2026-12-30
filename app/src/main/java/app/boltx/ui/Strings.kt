@@ -48,7 +48,7 @@ object S {
         "sub_quota" to ("مصرف" to "Used"),
         "sub_expires" to ("انقضا" to "Expires"),
         "log_app" to ("برنامه/VPN" to "App/VPN"),
-        "logs_sub" to ("لاگ جدا برای ایکسری، WARP، لنترن، جف و برنامه" to "Separate logs for Xray, WARP, Lantern, Geph and the app"),
+        "logs_sub" to ("لاگ جدا برای ایکسری، WARP، لنترن، گپ و برنامه" to "Separate logs for Xray, WARP, Lantern, Geph and the app"),
         "exit_ip" to ("آی‌پی خروجی" to "Exit IP"),
         "choose_country" to ("انتخاب کشور" to "Choose country"),
         "search" to ("جستجو" to "Search"),

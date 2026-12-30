@@ -27,13 +27,18 @@ object VpnBus {
         val route: String? = null,
         /** Milliseconds from tapping connect to the first request getting through. */
         val connectMs: Long? = null,
+        /** When the connection came up (for the duration on Home), and bytes through the tunnel since then. */
+        val connectedAt: Long = 0,
+        val rxBytes: Long = 0,
+        val txBytes: Long = 0,
         /** Local SOCKS port of the running router (Xray), for the UI's own checks. */
         val socksPort: Int = XrayConfig.SOCKS_PORT,
     )
 
     val status = MutableStateFlow(Status())
 
-    fun set(transform: (Status) -> Status) { status.value = transform(status.value) }
+    /** Updated from the service's threads at once (connect worker, monitor, probes): one change at a time. */
+    @Synchronized fun set(transform: (Status) -> Status) { status.value = transform(status.value) }
 
     // ---- logs (Settings → Logs): one log per core ----
 

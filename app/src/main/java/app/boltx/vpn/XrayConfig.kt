@@ -94,7 +94,8 @@ data class WarpProfile(
     val reserved: List<Int>,
     val endpoint: String = "engage.cloudflareclient.com:2408",
     val mtu: Int = 1280,
-    val noise: Boolean = true,
+    /** «مبهم‌سازی»: junk packets before the handshake (engine, light, balanced, heavy) or "off" for plain WireGuard. */
+    val obfs: String = "engine",
     val ipv6: Boolean = false,
     val keepAlive: Int = 25,
     val id: String = "",
@@ -346,23 +347,42 @@ object XrayConfig {
                 .put("reserved", JSONArray(w.reserved))
                 .put("mtu", w.mtu)
                 .put("noKernelTun", true)
-                .put("domainStrategy", if (w.ipv6) "ForceIP" else "ForceIPv4"))
+                .put("domainStrategy", if (w.ipv6 || w.endpoint.startsWith("[")) "ForceIP" else "ForceIPv4"))
         if (dialVia != null) {
             wg.put("streamSettings", JSONObject().put("sockopt", JSONObject().put("dialerProxy", dialVia)))
             return listOf(wg)
         }
-        if (!w.noise) return listOf(wg)
+        val noises = obfsNoises(w.obfs) ?: return listOf(wg)
         val noiseTag = "$tag-noise"
         wg.put("streamSettings", JSONObject().put("sockopt", JSONObject().put("dialerProxy", noiseTag)))
         val noise = JSONObject()
             .put("tag", noiseTag)
             .put("protocol", "freedom")
-            .put("streamSettings", JSONObject().put("sockopt", JSONObject().put("domainStrategy", "ForceIPv4")))
+            .put("streamSettings", JSONObject().put("sockopt", JSONObject().put("domainStrategy", if (w.endpoint.startsWith("[")) "ForceIP" else "ForceIPv4")))
             .put("settings", JSONObject()
-                .put("noises", JSONArray()
-                    .put(JSONObject().put("type", "rand").put("packet", "50-100").put("delay", "10-20"))
-                    .put(JSONObject().put("type", "rand").put("packet", "50-100").put("delay", "10-20"))))
+                .put("noises", noises))
         return listOf(wg, noise)
+    }
+
+    /** Freedom «noises» for each obfuscation level (null = plain WireGuard). */
+    fun obfsNoises(level: String): JSONArray? {
+        fun n(count: Int, packet: String, delay: String) = JSONArray().apply {
+            repeat(count) { put(JSONObject().put("type", "rand").put("packet", packet).put("delay", delay)) }
+        }
+        return when (level) {
+            "off" -> null
+            "light" -> n(1, "10-50", "5-10")
+            "balanced" -> n(3, "50-150", "10-30")
+            "heavy" -> n(5, "100-250", "20-60")
+            else -> n(2, "50-100", "10-20") // engine default
+        }
+    }
+
+    /** WARP WireGuard config for Libv2ray.measureOutboundDelay (endpoint scan): outbounds only, no inbounds. */
+    fun forWarpPing(w: WarpProfile, t: XrayTuning, chainLink: String? = null): String {
+        val cfg = JSONObject(forWarp(w, t.copy(bypassIran = false, blockAds = false, logFile = null), chainLink))
+        cfg.remove("inbounds"); cfg.remove("routing"); cfg.remove("dns")
+        return cfg.toString()
     }
 
     // ---- share link -> outbound ----
