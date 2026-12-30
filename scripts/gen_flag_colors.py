@@ -31,7 +31,7 @@ for f in sorted(os.listdir(FLAGS)):
 src = '''package app.boltx.data
 
 /**
- * Flag colours of every flag BoltX ships (assets/flags/*.webp), measured from those images by
+ * Flag colours of every flag BoltX ships (the webp files in assets/flags), measured from those images by
  * scripts/gen_flag_colors.py. Generated; do not edit.
  */
 internal object FlagPalettes {
