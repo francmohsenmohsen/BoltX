@@ -10,6 +10,13 @@ import app.boltx.ui.BoltXApp
 import app.boltx.ui.Lang
 import app.boltx.ui.Tab
 import app.boltx.ui.theme.BoltXTheme
+import app.boltx.ui.theme.Look
+import app.boltx.data.Appearance
+import app.boltx.data.Design
+import app.boltx.data.ThemeMode
+import app.boltx.data.NoirPrefs
+import app.boltx.data.ConnectStyle
+import app.boltx.data.NoirHero
 import app.boltx.ui.theme.LocalFrozenTime
 import app.boltx.ui.theme.LocalUseShaders
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -35,8 +42,12 @@ import org.robolectric.annotation.GraphicsMode
 class ScreenshotTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private fun shot(name: String, tab: Tab, lang: Lang = Lang.FA, advanced: Boolean = false, sheetMore: Boolean = false, logs: Boolean = false, check: () -> Unit = {}, setup: AppState.() -> Unit = {}) {
+    private fun shot(name: String, tab: Tab, lang: Lang = Lang.FA, advanced: Boolean = false, sheetMore: Boolean = false, logs: Boolean = false,
+                     look: Appearance = Appearance(), appearance: Boolean = false, check: () -> Unit = {}, setup: AppState.() -> Unit = {}) {
         app.boltx.vpn.Plan.lanternShipped = true
+        Look.store = null
+        Look.systemDark = true
+        Look.a = look
         val st = AppState(null).apply {
             if (lang == Lang.EN) setLanguage(Lang.EN)
             seedDemoServers()
@@ -44,7 +55,7 @@ class ScreenshotTest {
         }
         rule.setContent {
             CompositionLocalProvider(LocalUseShaders provides false, LocalFrozenTime provides 3.2f) {
-                BoltXTheme { BoltXApp(st, startTab = tab, settingsAdvancedOpen = advanced, coreSheetMoreOpen = sheetMore, logsOpen = logs) }
+                BoltXTheme { BoltXApp(st, startTab = tab, settingsAdvancedOpen = advanced, coreSheetMoreOpen = sheetMore, logsOpen = logs, appearanceOpen = appearance) }
             }
         }
         rule.mainClock.advanceTimeBy(2500)
@@ -110,4 +121,37 @@ class ScreenshotTest {
 
     @Test fun homeEnglish() = shot("home-en", Tab.Home, Lang.EN) { conn = ConnState.Connected; livePing = 84; exitIp = "185.220.101.42"; liveCountry = "nl" }
     @Test fun homeConnecting() = shot("home-connecting", Tab.Home) { selectCore("warp"); conn = ConnState.Connecting; connectDetail = "MASQUE · HTTP/2 · 162.159.199.2:443 · chatgpt.com" }
+
+    // ------------------------------------------------------------ «رابط کاربری» (appearance)
+    private val noirLight = Appearance(design = Design.Noir, theme = ThemeMode.Light)
+
+    /** The new settings page in the BoltX design (tall window so the whole page is in one image). */
+    @Config(sdk = [34], qualifiers = "w411dp-h2300dp-xhdpi")
+    @Test fun appearanceBoltX() = shot("appearance-boltx", Tab.Settings, appearance = true, check = {
+        rule.onNodeWithText("مقیاس همه‌چیز").assertExists()
+        rule.onNodeWithText("پرچم پس‌زمینه").assertExists()
+        assert(rule.onAllNodesWithText("بازنشانی نوآر").fetchSemanticsNodes().isEmpty()) { "Noir settings must hide in BoltX" }
+    })
+
+    /** Same page with Noir active: its own settings appear, BoltX's flag toggle hides. */
+    @Config(sdk = [34], qualifiers = "w411dp-h5600dp-xhdpi")
+    @Test fun appearanceNoir() = shot("appearance-noir", Tab.Settings, look = noirLight, appearance = true, check = {
+        rule.onNodeWithText("بازنشانی نوآر").assertExists()
+        rule.onNodeWithText("گردی گوشه‌ها").assertExists()
+        assert(rule.onAllNodesWithText("پرچم پس‌زمینه").fetchSemanticsNodes().isEmpty()) { "BoltX settings must hide in Noir" }
+    })
+
+    @Config(sdk = [34], qualifiers = "w411dp-h2300dp-xhdpi")
+    @Test fun appearanceBoltXLight() = shot("appearance-boltx-light", Tab.Settings, look = Appearance(theme = ThemeMode.Light), appearance = true)
+
+    @Test fun noirHome() = shot("noir-home", Tab.Home, look = noirLight) {
+        conn = ConnState.Connected; livePing = 84; exitIp = "185.220.101.42"; liveCountry = "de"; liveRx = 12_800_000
+        speedHistory.addAll(List(32) { i -> 0.4f + 0.3f * kotlin.math.sin(i * 0.6f) })
+    }
+    @Test fun noirHomeDarkRing() = shot("noir-home-dark-ring", Tab.Home,
+        look = Appearance(design = Design.Noir, theme = ThemeMode.Dark, noir = NoirPrefs(connect = ConnectStyle.Ring, hero = NoirHero.Tunnel, stars = true)))
+    @Test fun noirHomeSlide() = shot("noir-home-slide", Tab.Home, look = noirLight.copy(noir = NoirPrefs(connect = ConnectStyle.Slide, hero = NoirHero.Simple)))
+    @Test fun noirXray() = shot("noir-xray", Tab.Xray, look = noirLight)
+    @Test fun boltxLightHome() = shot("boltx-light-home", Tab.Home, look = Appearance(theme = ThemeMode.Light))
+    @Test fun scaled130() = shot("scale-130", Tab.Settings, look = Appearance(scale = 130))
 }

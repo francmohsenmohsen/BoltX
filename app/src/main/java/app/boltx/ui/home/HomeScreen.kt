@@ -142,7 +142,7 @@ fun HomeScreen(state: AppState, onOpenProtocols: () -> Unit, onOpenXray: () -> U
  * (the selected Xray config, Lantern's location, or «automatic» for cores whose exit is not selectable).
  */
 @Composable
-private fun LocationPill(modifier: Modifier, state: AppState, fa: Boolean, onOpenXray: () -> Unit) {
+internal fun LocationPill(modifier: Modifier, state: AppState, fa: Boolean, onOpenXray: () -> Unit) {
     val live = state.shownCountry
     val core = state.coreId
     val server = state.selectedServer
@@ -181,7 +181,7 @@ private fun LocationPill(modifier: Modifier, state: AppState, fa: Boolean, onOpe
 }
 
 @Composable
-private fun Pill(modifier: Modifier, onClick: () -> Unit, content: @Composable () -> Unit) {
+internal fun Pill(modifier: Modifier, onClick: () -> Unit, content: @Composable () -> Unit) {
     Glass(modifier.height(52.dp).pressable(onClick), CircleShape) {
         Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) { content() }
     }

@@ -22,6 +22,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import app.boltx.data.AppState
+import app.boltx.data.appearanceDataStore
+import app.boltx.data.AppearanceStore
+import app.boltx.ui.theme.Look
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import app.boltx.data.ConnState
 import app.boltx.data.CoreSettingsSchema
 import app.boltx.data.CoreSettingsStore
@@ -71,6 +76,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         app.getSharedPreferences("boltx", Context.MODE_PRIVATE),
         CoreSettingsStore(app.coreSettingsDataStore, viewModelScope),
     )
+
+    init {
+        // «رابط کاربری»: read once before the first frame (tiny file) so a saved design never flashes the default.
+        val store = AppearanceStore(app.appearanceDataStore, viewModelScope)
+        runBlocking { withTimeoutOrNull(700) { runCatching { store.read() }.getOrNull() } }?.let { Look.a = it }
+        Look.store = store
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -120,6 +132,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        Look.systemDark =
+            (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
         Plan.lanternShipped = File(applicationInfo.nativeLibraryDir, "libboltxlantern.so").exists()
         Plan.gephShipped = File(applicationInfo.nativeLibraryDir, "libgeph5.so").exists()
         val state = vm.state
@@ -254,7 +268,7 @@ class MainActivity : ComponentActivity() {
                 state.connectMs = if (st.state == ConnState.Connected) st.connectMs else null
                 if (st.state != lastState) { lastState = st.state; refreshCoreInfo() }
                 if (st.state == ConnState.Idle) {
-                    state.livePing = 0; state.exitIp = null; state.liveCountry = null; state.speedHistory.clear()
+                    state.livePing = 0; state.exitIp = null; state.liveCountry = null; state.speedHistory.clear(); state.liveRx = 0
                     st.error?.let { err ->
                         state.notice = (if (state.lang == Lang.FA) "اتصال برقرار نشد: " else "Could not connect: ") + err
                         VpnBus.set { it.copy(error = null) }
@@ -265,6 +279,7 @@ class MainActivity : ComponentActivity() {
                     state.liveCountry = st.country
                     if (st.sample != lastSample && st.state == ConnState.Connected) {
                         lastSample = st.sample
+                        state.liveRx = st.rxRate
                         // Log scale: 1 KB/s ~ 0.4, 1 MB/s ~ 0.85, 10 MB/s ~ 1.
                         state.speedHistory.add((log10(1.0 + st.rxRate) / 7.0).toFloat().coerceIn(0.02f, 1f))
                         if (state.speedHistory.size > 40) state.speedHistory.removeAt(0)

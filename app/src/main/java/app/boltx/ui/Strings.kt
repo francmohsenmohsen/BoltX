@@ -112,3 +112,7 @@ object S {
 
 @Composable
 fun s(key: String): String = S.get(key, LocalLang.current)
+
+/** Inline bilingual text for screens whose copy is not shared (Persian first). */
+@Composable
+fun tr(fa: String, en: String): String = if (LocalLang.current == Lang.FA) fa else en

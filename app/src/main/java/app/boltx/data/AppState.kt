@@ -154,6 +154,8 @@ class AppState(
     // Live stats (from BoltVpnService when connected; demo values in screenshot tests).
     var livePing by mutableStateOf(0)
     val speedHistory = mutableStateListOf<Float>()
+    /** Latest download rate in bytes/s (display only). */
+    var liveRx by mutableStateOf(0L)
     var exitIp by mutableStateOf<String?>(null)
     /** Exit country reported by the real IP check while connected. */
     var liveCountry by mutableStateOf<String?>(null)

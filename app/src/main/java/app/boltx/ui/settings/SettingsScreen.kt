@@ -60,12 +60,30 @@ import app.boltx.ui.components.BxSwitch
 import app.boltx.ui.components.Glass
 import app.boltx.ui.components.pressable
 import app.boltx.ui.s
+import app.boltx.ui.tr
+import app.boltx.ui.theme.Look
+import app.boltx.ui.theme.pageTransition
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import app.boltx.ui.theme.BX
 import app.boltx.ui.theme.T
 
 @Composable
-fun SettingsScreen(state: AppState, platform: Platform, onOpenLogs: () -> Unit, initiallyAdvanced: Boolean = false) {
-    val fa = LocalLang.current == Lang.FA
+fun SettingsScreen(state: AppState, platform: Platform, onOpenLogs: () -> Unit, initiallyAdvanced: Boolean = false, initiallyAppearance: Boolean = false) {
+    var appearance by rememberSaveable { mutableStateOf(initiallyAppearance) }
+    BackHandler(enabled = appearance) { appearance = false }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    AnimatedContent(appearance, transitionSpec = { pageTransition(Look.a.pageAnim, targetState, rtl) }, label = "settingsPage") { open ->
+        if (open) AppearanceScreen(state, onBack = { appearance = false })
+        else SettingsMain(state, platform, onOpenLogs, initiallyAdvanced, onOpenAppearance = { appearance = true })
+    }
+}
+
+@Composable
+private fun SettingsMain(state: AppState, platform: Platform, onOpenLogs: () -> Unit, initiallyAdvanced: Boolean, onOpenAppearance: () -> Unit) {
     var advanced by rememberSaveable { mutableStateOf(initiallyAdvanced) }
 
     Column(
@@ -96,12 +114,9 @@ fun SettingsScreen(state: AppState, platform: Platform, onOpenLogs: () -> Unit, 
         }
 
         Group(s("g_look")) {
-            Item(Icons.Rounded.Language, s("language"), s("lang_name"), onClick = {
-                state.setLanguage(if (fa) Lang.EN else Lang.FA)
-            }) {
-                T(if (fa) "EN" else "فا", color = BX.Turquoise, size = 13.sp, weight = FontWeight.Bold)
+            Item(Icons.Rounded.Palette, tr("رابط کاربری", "Interface"), tr("تم، زبان، چیدمان فهرست", "Theme, language, list layout"), onClick = onOpenAppearance) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = BX.Muted)
             }
-            Item(Icons.Rounded.Flag, s("flag_bg")) { BxSwitch(state.flagBackground, state::setFlagBg) }
         }
 
         Glass(Modifier.fillMaxWidth()) {

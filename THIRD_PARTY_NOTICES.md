@@ -6,6 +6,7 @@ BoltX is licensed under the GNU General Public License v3.0 (see `LICENSE`). It 
 |---|---|---|---|
 | Vazirmatn font (Regular, Medium, Bold) | `app/src/main/res/font/vazirmatn_*.ttf` | https://github.com/rastikerdar/vazirmatn — © 2015 The Vazirmatn Project Authors | SIL Open Font License 1.1 (`third_party/licenses/Vazirmatn-OFL.txt`) |
 | Inter font (Regular, Medium, SemiBold, Bold) v4.1 | `app/src/main/res/font/inter_*.ttf` | https://github.com/rsms/inter — © 2016 The Inter Project Authors | SIL Open Font License 1.1 (`third_party/licenses/Inter-OFL.txt`) |
+| Archivo font (static Regular, Medium, Bold and Expanded Medium/Bold instances of the variable font) | `app/src/main/res/font/archivo_*.ttf` | https://github.com/Omnibus-Type/Archivo via google/fonts — © 2020 The Archivo Project Authors | SIL Open Font License 1.1 (`third_party/licenses/Archivo-OFL.txt`) |
 | Country flags (255 flags, rasterised to 480 px WebP) | `app/src/main/assets/flags/*.webp` | https://github.com/hampusborgos/country-flags (sources from Wikimedia Commons) | Public domain (national flags are not subject to copyright; usage restrictions of individual countries may apply) |
 
 The font license texts are also shipped inside the APK under `assets/licenses/`.

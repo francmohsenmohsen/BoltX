@@ -45,12 +45,16 @@ import kotlin.math.sin
 /** Seconds since first composition, advancing every frame (or frozen for screenshots). */
 @Composable
 fun rememberClock(): State<Float> {
-    val frozen = LocalFrozenTime.current
+    // «کاهش حرکت» stills ambient animation; «سرعت انیمیشن» scales how fast time runs.
+    val frozen = LocalFrozenTime.current ?: if (app.boltx.ui.theme.Look.reduceMotion) 3.2f else null
     val t = remember { mutableFloatStateOf(frozen ?: 0f) }
     if (frozen == null) {
         LaunchedEffect(Unit) {
-            val start = withFrameNanos { it }
-            while (true) withFrameNanos { t.floatValue = (it - start) / 1_000_000_000f }
+            var last = withFrameNanos { it }
+            while (true) withFrameNanos {
+                t.floatValue += (it - last) / 1_000_000_000f * app.boltx.ui.theme.Look.a.animSpeed
+                last = it
+            }
         }
     }
     return t

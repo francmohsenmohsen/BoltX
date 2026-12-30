@@ -82,6 +82,11 @@ import androidx.activity.compose.BackHandler
 import app.boltx.ui.settings.SettingsScreen
 import app.boltx.ui.settings.LogsSheet
 import app.boltx.ui.theme.BX
+import app.boltx.ui.theme.Look
+import app.boltx.ui.theme.pageTransition
+import app.boltx.ui.noir.NoirHomeScreen
+import app.boltx.ui.noir.NoirStars
+import androidx.compose.ui.draw.shadow
 import app.boltx.ui.theme.T
 import app.boltx.ui.theme.Vazirmatn
 import app.boltx.ui.xray.XrayScreen
@@ -115,6 +120,7 @@ fun BoltXApp(
     settingsAdvancedOpen: Boolean = false,
     coreSheetMoreOpen: Boolean = false,
     logsOpen: Boolean = false,
+    appearanceOpen: Boolean = false,
 ) {
     var tab by rememberSaveable { mutableStateOf(startTab) }
     var logs by remember { mutableStateOf(logsOpen) }
@@ -122,12 +128,17 @@ fun BoltXApp(
 
     CompositionLocalProvider(LocalLang provides state.lang, LocalLayoutDirection provides dir) {
         val time by rememberClock()
+        val noir = Look.isNoir
         Box(Modifier.fillMaxSize().background(BX.Midnight)) {
-            Aurora(time, strong = tab != Tab.Home)
-            AnimatedVisibility(tab == Tab.Xray || tab == Tab.Settings, enter = fadeIn(tween(600)), exit = fadeOut(tween(400))) {
+            if (noir) {
+                if (Look.n.stars) NoirStars(time)
+            } else {
+                Aurora(time, strong = tab != Tab.Home)
+            }
+            AnimatedVisibility(!noir && Look.dark && (tab == Tab.Xray || tab == Tab.Settings), enter = fadeIn(tween(600)), exit = fadeOut(tween(400))) {
                 LivingBackdrop()
             }
-            AnimatedVisibility(tab == Tab.Home, enter = fadeIn(tween(500)), exit = fadeOut(tween(400))) {
+            AnimatedVisibility(!noir && tab == Tab.Home, enter = fadeIn(tween(500)), exit = fadeOut(tween(400))) {
                 FlagBackground(
                     code = state.shownCountry,
                     connected = state.conn == ConnState.Connected,
@@ -140,25 +151,25 @@ fun BoltXApp(
                 AnimatedContent(
                     targetState = tab,
                     modifier = Modifier.weight(1f),
-                    transitionSpec = {
-                        val dirSign = if (targetState.ordinal > initialState.ordinal) 1 else -1
-                        (fadeIn(tween(260)) + slideInVertically(spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow)) { dirSign * it / 14 })
-                            .togetherWith(fadeOut(tween(160)))
-                    },
+                    transitionSpec = { pageTransition(Look.a.pageAnim, targetState.ordinal > initialState.ordinal, dir == LayoutDirection.Rtl) },
                     label = "tabs",
                 ) { t ->
                     when (t) {
-                        Tab.Home -> HomeScreen(state, onOpenProtocols = { tab = Tab.Protocols }, onOpenXray = { tab = Tab.Xray })
+                        Tab.Home -> if (noir) {
+                            NoirHomeScreen(state, time, onOpenProtocols = { tab = Tab.Protocols }, onOpenXray = { tab = Tab.Xray })
+                        } else {
+                            HomeScreen(state, onOpenProtocols = { tab = Tab.Protocols }, onOpenXray = { tab = Tab.Xray })
+                        }
                         Tab.Protocols -> ProtocolsScreen(state) { id ->
                             state.selectCore(id)
                             tab = Tab.Home
                             if (state.conn == ConnState.Idle) state.toggleConnection()
                         }
                         Tab.Xray -> XrayScreen(state, platform)
-                        Tab.Settings -> SettingsScreen(state, platform, onOpenLogs = { logs = true }, initiallyAdvanced = settingsAdvancedOpen)
+                        Tab.Settings -> SettingsScreen(state, platform, onOpenLogs = { logs = true }, initiallyAdvanced = settingsAdvancedOpen, initiallyAppearance = appearanceOpen)
                     }
                 }
-                BottomBar(tab) { tab = it }
+                if (noir) NoirDock(tab) { tab = it } else BottomBar(tab) { tab = it }
             }
 
             BackHandler(enabled = logs) { logs = false }
@@ -217,6 +228,35 @@ private fun Aurora(time: Float, strong: Boolean) {
             Brush.radialGradient(listOf(Color(0xFF2B6CB0).copy(alpha = 0.12f * a), Color.Transparent), Offset(x2, size.height * 0.45f), size.width * 0.8f),
             size.width * 0.8f, Offset(x2, size.height * 0.45f),
         )
+    }
+}
+
+/** Noir pill dock: icons only, the current tab in a solid pill. «داک»: frosted (translucent) fill and its strength. */
+@Composable
+private fun NoirDock(current: Tab, onSelect: (Tab) -> Unit) {
+    val n = Look.n
+    val fillAlpha = if (n.dockGlass) 1f - 0.8f * (n.dockBlur / 100f) else 1f
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).height(66.dp)
+            .shadow(if (n.dockGlass) 0.dp else 10.dp, CircleShape, clip = false)
+            .clip(CircleShape)
+            .background(BX.Midnight2.copy(alpha = fillAlpha))
+            .border(1.dp, if (n.dockGlass) BX.Text.copy(alpha = 0.10f + 0.12f * n.dockBlur / 100f) else BX.Stroke, CircleShape)
+            .padding(6.dp),
+    ) {
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            Tab.entries.forEach { t ->
+                val sel = t == current
+                val bg by animateColorAsState(if (sel) BX.Turquoise else Color.Transparent, tween(Look.ms(220)), label = "dockbg")
+                val tint by animateColorAsState(if (sel) BX.OnAccent else BX.Muted, tween(Look.ms(220)), label = "docktint")
+                Box(
+                    Modifier.weight(if (sel) 1.4f else 1f).fillMaxHeight().clip(CircleShape).background(bg).pressable { onSelect(t) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(t.icon, s(t.key), tint = tint, modifier = Modifier.size(24.dp))
+                }
+            }
+        }
     }
 }
 
