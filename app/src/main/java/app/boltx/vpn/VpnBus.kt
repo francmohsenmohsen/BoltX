@@ -38,13 +38,14 @@ object VpnBus {
     // ---- logs (Settings → Logs): one log per core ----
 
     /** The separate logs shown as tabs in Settings → Logs. */
-    enum class Channel { XRAY, WARP, LANTERN, APP }
+    enum class Channel { XRAY, WARP, LANTERN, GEPH, APP }
 
     /** Which log a line's tag belongs to. */
     fun channelOf(tag: String): Channel = when (tag.lowercase()) {
         "xray", "xray-log", "delay" -> Channel.XRAY
         "warp", "usque", "masque" -> Channel.WARP
         "lantern" -> Channel.LANTERN
+        "geph" -> Channel.GEPH
         else -> Channel.APP
     }
 

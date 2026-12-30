@@ -373,6 +373,7 @@ private fun ServerRow(srv: XrayServer, selected: Boolean, onClick: () -> Unit, o
                     SignalBars(delay); Spacer(Modifier.width(6.dp))
                     T("${delay}ms", color = BX.Turquoise, size = 13.sp, weight = FontWeight.Medium)
                 }
+                delay == -2 -> T("—", color = BX.Faint, size = 13.sp)
                 tcp != null && tcp >= 0 -> T("tcp ${tcp}ms", color = BX.TurquoiseSoft, size = 12.sp)
                 delay != null || tcp != null -> T(s("timeout"), color = BX.Danger.copy(alpha = 0.8f), size = 12.sp)
                 else -> T("—", color = BX.Faint, size = 13.sp)

@@ -18,13 +18,29 @@ class XrayJsonTest {
 
     @Test fun subscriptionArrayGivesOneProfilePerElement() {
         val list = XrayLinkParser.parseAny(fixture, "sub")
-        assertEquals(2, list.size)
+        assertEquals(4, list.size)
         assertEquals("⚡ auto (balancer + loopback)", list[0].remark)
         assertEquals("VLESS", list[0].protocol); assertEquals("xhttp", list[0].network); assertEquals("tls", list[0].security)
         assertEquals("127.0.0.1", list[0].host); assertEquals(24443, list[0].port)
         assertEquals("tr", list[1].countryCode)
         // Stored raw reloads (saved servers are parsed again with parseLine).
         assertEquals(list[1].remark, XrayLinkParser.parseLine(list[1].raw, "sub")!!.remark)
+    }
+
+    @Test fun delayTestRunsTheWholeConfigAndSkipsInfoEntries() {
+        val list = XrayLinkParser.parseAny(fixture, "sub")
+        assertEquals(listOf(true, true, true, false), list.map { XrayConfig.hasUsableProxy(it.raw) })
+        val c = JSONObject(XrayConfig.forJsonTest(list[2].raw, XrayTuning(), 10905))
+        val inb = c.getJSONArray("inbounds")
+        assertEquals(1, inb.length()); assertEquals(10905, inb.getJSONObject(0).getInt("port"))
+        assertEquals(2, c.getJSONObject("routing").getJSONArray("balancers").length())
+        assertTrue(c.has("burstObservatory"))
+        val outs = c.getJSONArray("outbounds")
+        val tags = (0 until outs.length()).map { outs.getJSONObject(it).getString("tag") }
+        assertTrue("hop_01" in tags)
+        // Deprecated blackhole becomes freedom + block, same tag.
+        val block = (0 until outs.length()).map { outs.getJSONObject(it) }.first { it.getString("tag") == "block" }
+        assertEquals("freedom", block.getString("protocol"))
     }
 
     @Test fun singleObjectImportAndRemarkEdit() {

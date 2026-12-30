@@ -118,6 +118,8 @@ fun CoreSettingsSheet(state: AppState, coreId: String, onClose: () -> Unit, init
     val onAction: (Field) -> Unit = { f -> state.onCoreAction?.invoke(coreId, f.key) }
     val optionsOf: (Field) -> List<Opt> = { f -> state.dynamicOptions["$coreId/${f.key}"] ?: f.options }
     val infoOf: (Field) -> String? = { f -> state.coreInfo["$coreId/${f.key}"] }
+    // Lets a core load what its sheet lists on first open (Geph: free sign-up + exit list).
+    androidx.compose.runtime.LaunchedEffect(coreId) { state.onCoreAction?.invoke(coreId, "_open") }
 
     Glass(
         Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.86f).navigationBarsPadding(),

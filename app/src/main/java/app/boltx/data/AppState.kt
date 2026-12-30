@@ -284,7 +284,7 @@ class AppState(
 
     /** Removes configs that timed out in the last test; returns how many. */
     fun removeInvalid(group: String?): Int {
-        val drop = xrayServers.filter { inGroup(it, group) && (it.pingMs ?: it.tcpMs ?: 0) < 0 }.map { it.id }.toSet()
+        val drop = xrayServers.filter { inGroup(it, group) && (it.pingMs ?: it.tcpMs ?: 0) == -1 }.map { it.id }.toSet()
         if (drop.isEmpty()) return 0
         xrayServers.removeAll { it.id in drop }
         if (selectedServerId in drop) selectedServerId = xrayServers.firstOrNull()?.id

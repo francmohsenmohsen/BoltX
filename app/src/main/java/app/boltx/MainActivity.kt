@@ -36,6 +36,7 @@ import app.boltx.ui.Lang
 import app.boltx.ui.S
 import app.boltx.ui.theme.BoltXTheme
 import app.boltx.vpn.BoltVpnService
+import app.boltx.vpn.Geph
 import app.boltx.vpn.Lantern
 import app.boltx.vpn.LearnedRoutes
 import app.boltx.vpn.Masque
@@ -120,6 +121,7 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         Plan.lanternShipped = File(applicationInfo.nativeLibraryDir, "libboltxlantern.so").exists()
+        Plan.gephShipped = File(applicationInfo.nativeLibraryDir, "libgeph5.so").exists()
         val state = vm.state
         state.engine = object : Engine {
             override fun connect(coreId: String) = startVpn(coreId)
@@ -177,12 +179,37 @@ class MainActivity : ComponentActivity() {
             val auto = Opt("", L("خودکار", "Auto"))
             state.dynamicOptions["lantern/location"] = listOf(auto) + Lantern(this).servers().map { (tag, label) -> Opt(tag, L(label, label)) }
         }
+        if (Plan.gephShipped) {
+            val g = Geph(this)
+            val fa = g.exits(true).toMap(); val en = g.exits(false)
+            state.dynamicOptions["geph/exit"] = listOf(Opt("", L("خودکار", "Auto"))) + en.map { (h, label) -> Opt(h, L(fa[h] ?: label, label)) }
+            if (gephBusy == null) state.coreInfo["geph/refreshServers"] = if (en.isEmpty()) "—" else en.size.toString()
+        }
+    }
+
+    @Volatile private var gephBusy: Thread? = null
+
+    /** Geph: free sign-up if needed, then the free exit list with pings, in the background (not while Geph is connected). */
+    private fun gephRefresh() {
+        if (!Plan.gephShipped || gephBusy != null) return
+        if (VpnBus.status.value.coreId == "geph" && VpnBus.status.value.state != app.boltx.data.ConnState.Idle) return
+        val state = vm.state
+        gephBusy = Thread {
+            runCatching { Geph(this).refreshExits(10851) { msg -> runOnUiThread { state.coreInfo["geph/refreshServers"] = msg.removePrefix("Geph · ") } } }
+                .onFailure { VpnBus.log("geph", "exit list: ${it.message}") }
+            gephBusy = null
+            runOnUiThread { refreshCoreInfo() }
+        }.apply { isDaemon = true }
+        gephBusy?.start()
     }
 
     private fun coreAction(core: String, key: String) {
         when ("$core/$key") {
             "warp/forgetRoutes" -> LearnedRoutes(this).clear("warp")
             "lantern/resetLantern" -> Lantern(this).resetAccount()
+            "geph/_open" -> if (Plan.gephShipped && !Geph(this).hasExits) gephRefresh()
+            "geph/refreshServers" -> gephRefresh()
+            "geph/resetGeph" -> Geph(this).resetAccount()
             "warp/resetAccount" -> { Masque(this).resetAccount(); getSharedPreferences("warp", MODE_PRIVATE).edit().clear().apply() }
         }
         refreshCoreInfo()
@@ -252,6 +279,32 @@ class MainActivity : ComponentActivity() {
         return XrayTuning.from({ v[it].orEmpty() }, bypassIran = false, logFile = null).copy(mux = false, pinCert = XrayCert::sha256)
     }
 
+    private val jsonGate = Semaphore(2)
+    private val jsonPort = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** Full JSON config (balancers, loopback hops) run on its own SOCKS port; the time of a generate_204 through it. */
+    private fun jsonDelay(raw: String, tuning: app.boltx.vpn.XrayTuning): Long {
+        val port = 10900 + (jsonPort.getAndIncrement() % 50)
+        val ctl = libv2ray.Libv2ray.newCoreController(object : libv2ray.CoreCallbackHandler {
+            override fun startup(): Long = 0
+            override fun shutdown(): Long = 0
+            override fun onEmitStatus(p0: Long, p1: String?): Long = 0
+        })
+        try {
+            ctl.startLoop(XrayConfig.forJsonTest(raw, tuning, port), 0)
+            val deadline = System.currentTimeMillis() + 12000
+            var last: Throwable? = null
+            while (System.currentTimeMillis() < deadline) { // a balancer settles once its observatory has probed
+                val r = app.boltx.vpn.Probe.check(port, 8000)
+                r.getOrNull()?.let { return it.toLong().coerceAtLeast(1) }
+                last = r.exceptionOrNull(); Thread.sleep(500)
+            }
+            throw IllegalStateException(last?.message ?: "timeout")
+        } finally {
+            runCatching { ctl.stopLoop() }
+        }
+    }
+
     private val tools = object : XrayTools {
         /** Real latency of each config through the Xray core (Libv2ray.measureOutboundDelay), 6 at a time. */
         override fun delayTest(servers: List<XrayServer>, onResult: (String, Int) -> Unit, onDone: () -> Unit) {
@@ -264,9 +317,17 @@ class MainActivity : ComponentActivity() {
                         async {
                             gate.withPermit {
                                 // Runs without the VPN: the core dials from BoltX's own process, directly.
+                                val json = XrayLinkParser.isJson(srv.raw)
+                                if (json && !XrayConfig.hasUsableProxy(srv.raw)) {
+                                    // Info-only entry (e.g. remaining quota): nothing to test.
+                                    withContext(Dispatchers.Main) { onResult(srv.id, NO_SERVER) }
+                                    return@withPermit
+                                }
                                 val ms = runCatching {
-                                    val cfg = XrayConfig.forPing(srv.raw, tuning) ?: throw IllegalArgumentException("unsupported link")
-                                    libv2ray.Libv2ray.measureOutboundDelay(cfg, XrayConfig.TEST_URL)
+                                    if (json) jsonGate.withPermit { jsonDelay(srv.raw, tuning) } else {
+                                        val cfg = XrayConfig.forPing(srv.raw, tuning) ?: throw IllegalArgumentException("unsupported link")
+                                        libv2ray.Libv2ray.measureOutboundDelay(cfg, XrayConfig.TEST_URL)
+                                    }
                                 }.onFailure { e ->
                                     VpnBus.log("delay", "${srv.remark.ifBlank { srv.host }}: ${e.message ?: e.javaClass.simpleName}")
                                 }.getOrDefault(-1L)
@@ -324,3 +385,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
+/** Delay result of an entry with no real server (shown as «—»). */
+const val NO_SERVER = -2

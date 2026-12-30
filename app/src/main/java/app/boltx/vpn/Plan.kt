@@ -8,10 +8,15 @@ import org.json.JSONObject
 /** Turns the UI's choice + per-core settings into the JSON plan BoltVpnService executes. */
 object Plan {
     /** Cores with a real engine in this build. Everything else is shown as «به‌زودی». Lantern only when its binary shipped. */
-    val attached: Set<String> get() = if (lanternShipped) setOf("auto", "xray", "warp", "lantern") else setOf("auto", "xray", "warp")
+    val attached: Set<String> get() = buildSet {
+        addAll(listOf("auto", "xray", "warp"))
+        if (lanternShipped) add("lantern")
+        if (gephShipped) add("geph")
+    }
 
     /** Set at startup from the native library dir (the Lantern core is optional in the build). */
     @Volatile var lanternShipped: Boolean = false
+    @Volatile var gephShipped: Boolean = false
 
     sealed interface Result {
         data class Ok(val json: String) : Result
@@ -34,11 +39,13 @@ object Plan {
             }
             "warp" -> steps.put(JSONObject().put("core", "warp"))
             "lantern" -> steps.put(JSONObject().put("core", "lantern"))
+            "geph" -> steps.put(JSONObject().put("core", "geph"))
             "auto" -> values(state, "auto")["order"].orEmpty().lines().forEach { id ->
                 when (id) {
                     "xray" -> if (link != null) steps.put(xrayStep())
                     "warp" -> steps.put(JSONObject().put("core", "warp"))
                     "lantern" -> if ("lantern" in attached) steps.put(JSONObject().put("core", "lantern"))
+                    "geph" -> if ("geph" in attached) steps.put(JSONObject().put("core", "geph"))
                 }
             }
         }
@@ -55,6 +62,7 @@ object Plan {
             .put("xray", JSONObject(xv))
             .put("warp", warp)
             .put("lantern", JSONObject(values(state, "lantern")))
+            .put("geph", JSONObject(values(state, "geph")))
         return Result.Ok(plan.toString())
     }
 }

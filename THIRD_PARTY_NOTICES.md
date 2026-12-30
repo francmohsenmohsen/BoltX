@@ -24,6 +24,7 @@ These are not stored in this repository; `scripts/fetch-natives.sh` downloads th
 | geoip-only-cn-private.dat (inside the AAR, excluded from the APK) | — | https://github.com/Loyalsoldier/geoip | CC-BY-SA-4.0 |
 | usque (Cloudflare WARP MASQUE / connect-ip client; built from source with Go + NDK as the executable `libusque.so`) | commit `671805cc9fd54748ace416710c886d556fb33bd0` + BoltX patch in `native/usque/` (TLS record fragmentation for HTTP/2, STUN packets before QUIC) | https://github.com/Diniboy1123/usque (uses quic-go MIT, connect-ip-go fork MIT, gVisor Apache-2.0, wireguard-go MIT, cobra Apache-2.0, txthinking/socks5 MIT) | MIT — compatible with GPL-3.0; the patched files are distributed under MIT as well |
 | Lantern core (radiance + its sing-box fork, built headless with the `novpn` tag as the executable `libboltxlantern.so` from BoltX's launcher `native/lantern/main.go` and build script `native/lantern/build.sh`) | getlantern/radiance commit `3b8106bd4142326a3202a7a4ff510d7435eab9fd` — the same pin, launcher design and Android build patches (no interface auto-detect, sing-tun netlink probe, outline-sdk lookupCNAME for static builds) as the user's own Zhian app, which is based on Aether Mobile (CluvexStudio/Aether, GPL-3.0) | https://github.com/getlantern/radiance (and its Go dependencies: sing-box fork GPL-3.0-or-later, outline-sdk Apache-2.0, …); https://github.com/CluvexStudio/Aether | GPL-3.0 — corresponding source: radiance at that commit + `native/lantern/` in this repo |
+| Geph5 client (geph5-client, official Geph client daemon, built unmodified from source with Rust + NDK as the executable `libgeph5.so`; build script `native/geph5/build.sh`) | geph-official/geph5 commit `36d4053f051e3a3d9f462e387f8d879ced88cb2a` | https://github.com/geph-official/geph5 (vendored OpenSSL Apache-2.0, Rust crates MIT/Apache-2.0) | geph5-client MPL-2.0, geph5 libraries ISC — both compatible with GPL-3.0; corresponding source: geph5 at that commit |
 | zxing-android-embedded + ZXing core (QR scanning) | 4.3.0 / 3.5.3 (Maven Central) | https://github.com/journeyapps/zxing-android-embedded, https://github.com/zxing/zxing | Apache-2.0 |
 | hev-socks5-tunnel (tun2socks, built from source with the NDK as `libhev-socks5-tunnel.so`) | release `2.21.0`, tarball sha256 `c44024187f71ddcda046e719aae4176db53838601c0b76e92457046ef56c59fc` | https://github.com/heiher/hev-socks5-tunnel (bundles lwIP — BSD-3-Clause, libyaml — MIT, hev-task-system — MIT) | MIT |
 
@@ -34,6 +35,9 @@ The default SNI list for MASQUE over HTTP/2 (chatgpt.com, www.chess.com, auth.ve
 
 ### Lantern
 On first use BoltX's Lantern core creates a **free Lantern user** with Lantern's own backend exactly as the Lantern app does (radiance `NewUser`), and then fetches Lantern's server config through radiance's own domain-fronting. No credentials are bundled or borrowed. Telemetry to Lantern is off unless the user turns it on. "Lantern" is a trademark of Brave New Software Project, Inc.
+
+### Geph
+On first use BoltX creates a **free** Geph account with geph5-client's own sign-up (`start_registration`: the Geph broker hands out a proof-of-work puzzle that the client solves on the phone, then issues an account secret). No shared or purchased accounts are bundled; the free exits Geph offers are the only ones listed. Broker addresses and public keys are the defaults of the official Geph app.
 
 ### Pinned for later cores (not bundled yet)
 | Core | Pin | Why | License |

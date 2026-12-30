@@ -163,9 +163,10 @@ private fun LocationPill(modifier: Modifier, state: AppState, fa: Boolean, onOpe
                 Spacer(Modifier.width(8.dp))
                 T(server.remark, size = 14.sp, weight = FontWeight.Medium)
             }
-            core == "lantern" -> {
-                val loc = state.coreSettings["lantern"]?.get("location").orEmpty()
-                val label = state.dynamicOptions["lantern/location"]?.firstOrNull { it.value == loc && loc.isNotEmpty() }?.label?.get(fa)
+            core == "lantern" || core == "geph" -> {
+                val key = if (core == "geph") "exit" else "location"
+                val loc = state.coreSettings[core]?.get(key).orEmpty()
+                val label = state.dynamicOptions["$core/$key"]?.firstOrNull { it.value == loc && loc.isNotEmpty() }?.label?.get(fa)
                 RoundFlag(null, 26.dp)
                 Spacer(Modifier.width(8.dp))
                 T(label ?: s("auto_location"), size = 14.sp, weight = FontWeight.Medium)
