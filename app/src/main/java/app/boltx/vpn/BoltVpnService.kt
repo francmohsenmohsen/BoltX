@@ -137,7 +137,9 @@ class BoltVpnService : VpnService() {
                 "Iran direct ${tuning.bypassIran}, fragment ${tuning.fragment}, mux ${tuning.mux}; upstream ports $upstream (WARP) $lanternPort (Lantern)")
             // The TUN comes up first (key icon at once); BoltX's own uid is excluded, so the cores dial out directly
             // and the TUN only carries other apps' traffic into Xray's SOCKS port.
-            establishTunnel(xj.optString("tunMtu").toIntOrNull()?.coerceIn(1280, 9000) ?: 1500, tuning.socksPort)
+            // Foxx (Mozilla's MASQUE proxies) runs best with a 1280 TUN; the default 1500 is lowered for it, a value the user set stays.
+            val tunMtu = xj.optString("tunMtu").toIntOrNull()?.coerceIn(1280, 9000) ?: 1500
+            establishTunnel(if (tunMtu == 1500 && steps.all { it.getString("core") == "mozilla" }) 1280 else tunMtu, tuning.socksPort)
             var won: Win? = null
             var lastError = "no core connected"
             for (step in steps) {
