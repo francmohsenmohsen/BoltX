@@ -47,25 +47,32 @@ object Probe {
         }
     }
 
-    /** Exit IP + country via Cloudflare's trace page. */
-    fun trace(socksPort: Int): Trace? = runCatching {
-        val body = httpsGet("www.cloudflare.com", "/cdn-cgi/trace", socksPort).second
-        val map = body.lines().filter { it.contains('=') }.associate { it.substringBefore('=') to it.substringAfter('=') }
-        Trace(map["ip"] ?: return null, map["loc"]?.lowercase()?.takeIf { it.length == 2 && it != "xx" })
-    }.getOrNull()
-
-    /** Like [latency], but keeps the reason of a failure for the logs. */
-    fun check(socksPort: Int, timeoutMs: Int = 6000): Result<Int> = runCatching {
-        httpsGet("www.gstatic.com", "/generate_204", socksPort, timeoutMs.coerceAtMost(10000)).first.toInt()
-    }.recoverCatching {
-        // A second, independent target: gstatic can be refused by a server's own outbound policy.
-        httpsGet("www.cloudflare.com", "/cdn-cgi/trace", socksPort, timeoutMs.coerceAtMost(10000)).first.toInt()
+    /** Exit IP + country via Cloudflare's trace page (two hosts, in case one is refused by the exit). */
+    fun trace(socksPort: Int): Trace? {
+        for (host in listOf("www.cloudflare.com", "one.one.one.one")) {
+            val t = runCatching {
+                val body = httpsGet(host, "/cdn-cgi/trace", socksPort, 8000).second
+                val map = body.lines().filter { it.contains('=') }.associate { it.substringBefore('=') to it.substringAfter('=') }
+                map["ip"]?.let { Trace(it, map["loc"]?.lowercase()?.takeIf { l -> l.length == 2 && l != "xx" }) }
+            }.getOrNull()
+            if (t != null) return t
+        }
+        return null
     }
 
-    /** Round-trip latency of a tiny HTTPS request through the tunnel, or null on failure. */
-    fun latency(socksPort: Int, timeoutMs: Int = 6000): Int? = runCatching {
-        httpsGet("www.gstatic.com", "/generate_204", socksPort, timeoutMs.coerceAtMost(10000)).first.toInt()
-    }.getOrNull()
+    /** Real request through the tunnel within [timeoutMs] in all; keeps the reason of a failure for the logs. */
+    fun check(socksPort: Int, timeoutMs: Int = 6000): Result<Int> {
+        val start = System.currentTimeMillis()
+        val first = runCatching { httpsGet("www.gstatic.com", "/generate_204", socksPort, timeoutMs.coerceAtMost(10000)).first.toInt() }
+        if (first.isSuccess) return first
+        // A second, independent target: gstatic can be refused by a server's own outbound policy.
+        val left = timeoutMs - (System.currentTimeMillis() - start).toInt()
+        if (left < 1000) return first
+        return runCatching { httpsGet("www.cloudflare.com", "/cdn-cgi/trace", socksPort, left.coerceAtMost(10000)).first.toInt() }
+    }
+
+    /** Round-trip latency of a tiny HTTPS request through the tunnel (either target), or null on failure. */
+    fun latency(socksPort: Int, timeoutMs: Int = 6000): Int? = check(socksPort, timeoutMs).getOrNull()
 
     private fun readN(i: InputStream, n: Int): ByteArray {
         val b = ByteArray(n); var off = 0

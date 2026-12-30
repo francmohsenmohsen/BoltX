@@ -228,6 +228,13 @@ private fun Divider() {
 private fun FieldView(
     f: Field, v: String, fa: Boolean, options: List<Opt>, info: String?, onAction: () -> Unit, onChange: (String) -> Unit,
 ) {
+    if (f.kind == FieldKind.Info) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            T(f.label.get(fa), size = 14.sp, weight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            T(info ?: "…", color = BX.TurquoiseSoft, size = 13.sp)
+        }
+        return
+    }
     if (f.kind == FieldKind.Action) {
         Row(
             Modifier.fillMaxWidth().clickable(onClick = onAction).padding(horizontal = 14.dp, vertical = 13.dp),
@@ -248,12 +255,13 @@ private fun FieldView(
             T(f.label.get(fa), size = 14.sp, weight = FontWeight.Medium, maxLines = 2)
             Spacer(Modifier.height(8.dp))
             when (f.kind) {
-                FieldKind.Choice -> Chips(options.map { it.value to it.label.get(fa) }, v, onChange)
+                FieldKind.Choice -> if (f.vertical) CheckList(options.map { it.value to it.label.get(fa) }, v, onChange)
+                    else Chips(options.map { it.value to it.label.get(fa) }, v, onChange)
                 FieldKind.Text -> TextPill(v, f.placeholder, f.unit, numeric = false, onChange = onChange)
                 FieldKind.Number -> TextPill(v, f.placeholder, f.unit, numeric = true) { onChange(it.filter(Char::isDigit).take(5)) }
                 FieldKind.List -> EditableList(v.split('\n').filter { it.isNotBlank() }, f.placeholder) { onChange(it.joinToString("\n")) }
                 FieldKind.Order -> OrderList(orderOf(v), fa) { onChange(it.joinToString("\n")) }
-                FieldKind.Toggle, FieldKind.Action -> Unit
+                FieldKind.Toggle, FieldKind.Action, FieldKind.Info -> Unit
             }
         }
         f.hint?.let {
@@ -281,6 +289,25 @@ private fun Chip(selected: Boolean, onClick: () -> Unit, content: @Composable ()
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) { content() }
+}
+
+/** One row per option, the selected one checked (a saved value no longer listed still shows, checked). */
+@Composable
+private fun CheckList(options: List<Pair<String, String>>, v: String, onChange: (String) -> Unit) {
+    val rows = if (options.any { it.first == v }) options else options + (v to v)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.Black.copy(alpha = 0.12f))) {
+        rows.forEach { (value, label) ->
+            val sel = value == v
+            Row(
+                Modifier.fillMaxWidth().clickable { onChange(value) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                T(label, color = if (sel) BX.TurquoiseSoft else BX.Text, size = 13.sp, weight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                    modifier = Modifier.weight(1f), maxLines = 1)
+                T(if (sel) "✓" else "", color = BX.Turquoise, size = 15.sp, weight = FontWeight.Bold)
+            }
+        }
+    }
 }
 
 @Composable

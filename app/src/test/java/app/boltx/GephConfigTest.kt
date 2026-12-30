@@ -16,6 +16,14 @@ class GephConfigTest {
         assertEquals("s3cret", c.getJSONObject("credentials").getString("secret"))
         assertEquals("auto", GephConfig.build("", null, 1, dryRun = true).getString("exit_constraint"))
         assertTrue(GephConfig.build("", null, 1).isNull("socks5_listen"))
+        assertEquals("DE", GephConfig.build("", 1, 2, exitHost = "de").getJSONObject("exit_constraint").getString("country"))
+    }
+
+    @Test fun exitCountries() {
+        val c = GephConfig.byCountry(listOf("DE" to 120, "DE" to 85, "NL" to -1, "LT" to 60, "xx.host" to 5))
+        assertEquals(listOf("LT", "DE", "NL"), c.map { it.code })
+        assertEquals(85, c[1].bestPing); assertEquals(2, c[1].exits); assertEquals(-1, c[2].bestPing)
+        assertEquals("\uD83C\uDDE9\uD83C\uDDEA", GephConfig.flag("DE"))
     }
 
     @Test fun rpc() {
@@ -39,6 +47,7 @@ class GephConfigTest {
         val dir = System.getenv("GEPH_SMOKE_DIR") ?: return
         val out = File(dir).apply { mkdirs() }
         out.resolve("dry.json").writeText(GephConfig.build("", null, 18831, dryRun = true, cache = "$dir/dry.db").toString())
-        out.resolve("run.json").writeText(GephConfig.build("__SECRET__", 18830, 18832, cache = "$dir/run.db").toString())
+        // A country exit (what the «لوکیشن خروجی» list sets): geph5-client must accept {"country": "CA"}.
+        out.resolve("run.json").writeText(GephConfig.build("__SECRET__", 18830, 18832, exitHost = "CA", cache = "$dir/run.db").toString())
     }
 }

@@ -44,9 +44,10 @@ jobs:
             app/libs
             app/src/main/jniLibs
             .natives/geph5-host
+            .natives/foxx-host
           key: natives-v2-${{ hashFiles('scripts/fetch-natives.sh', 'native/**') }}
 
-      - name: Fetch / build native cores (Xray AAR, hev-socks5-tunnel, usque, Lantern, Geph5)
+      - name: Fetch / build native cores (Xray AAR, hev-socks5-tunnel, usque, Lantern, Geph5, Foxx)
         run: scripts/fetch-natives.sh
 
       # Saved right away so a later Kotlin failure does not force the slow Go builds again.
@@ -58,6 +59,7 @@ jobs:
             app/libs
             app/src/main/jniLibs
             .natives/geph5-host
+            .natives/foxx-host
           key: natives-v2-${{ hashFiles('scripts/fetch-natives.sh', 'native/**') }}
 
       - name: Release signing from secrets
@@ -80,13 +82,16 @@ jobs:
           fi
 
       - name: Unit tests (link parser, Xray config, X25519)
-        run: gradle --no-daemon :app:testDebugUnitTest --tests 'app.boltx.XrayLinkParserTest' --tests 'app.boltx.XrayConfigTest' --tests 'app.boltx.XrayJsonTest' --tests 'app.boltx.ScannerTest' --tests 'app.boltx.GephConfigTest'
+        run: gradle --no-daemon :app:testDebugUnitTest --tests 'app.boltx.XrayLinkParserTest' --tests 'app.boltx.XrayConfigTest' --tests 'app.boltx.XrayJsonTest' --tests 'app.boltx.ScannerTest' --tests 'app.boltx.GephConfigTest' --tests 'app.boltx.CoreSelectionTest' --tests 'app.boltx.WarpEndpointTest'
 
       - name: Xray end-to-end (generated configs run in the shipped Patt core, real traffic through them)
         run: scripts/xray-e2e.sh
 
       - name: Geph5 smoke test (generated config in the pinned geph5-client; crash = fail)
         run: scripts/geph-smoke.sh
+
+      - name: Foxx smoke test (Arman core launcher starts, panel answers its local token; crash = fail)
+        run: scripts/foxx-smoke.sh
 
       - name: Assemble release
         run: gradle --no-daemon :app:assembleRelease

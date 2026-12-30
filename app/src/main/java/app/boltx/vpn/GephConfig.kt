@@ -32,7 +32,7 @@ object GephConfig {
             .put("http_proxy_listen", JSONObject.NULL)
             .put("pac_listen", JSONObject.NULL)
             .put("control_listen", "127.0.0.1:$controlPort")
-            .put("exit_constraint", if (exitHost.isBlank()) "auto" else JSONObject().put("hostname", exitHost))
+            .put("exit_constraint", exitConstraint(exitHost))
             .put("allow_direct", false)
             .put("cache", cache ?: JSONObject.NULL)
             .put("broker", broker)
@@ -51,6 +51,33 @@ object GephConfig {
             .put("sess_metadata", JSONObject())
             .put("task_limit", JSONObject.NULL)
     }
+
+    /**
+     * geph5-client's ExitConstraint (serde snake_case): "" = auto, a two-letter country code = {"country": "DE"}
+     * (Geph picks the best exit in that country), anything else = an exit hostname (lists saved by build.11).
+     */
+    fun exitConstraint(exit: String): Any {
+        val e = exit.trim()
+        return when {
+            e.isEmpty() -> "auto"
+            e.length == 2 && e.all { it.isLetter() } -> JSONObject().put("country", e.uppercase())
+            else -> JSONObject().put("hostname", e)
+        }
+    }
+
+    /** One row of the exit picker: a country with its free exits' best direct ping (-1 = none answered). */
+    data class Country(val code: String, val exits: Int, val bestPing: Int)
+
+    /** Free exits grouped by country, best ping first among those that answered, then by code. */
+    fun byCountry(exits: List<Pair<String, Int>>): List<Country> = exits
+        .filter { it.first.length == 2 }
+        .groupBy { it.first.uppercase() }
+        .map { (cc, l) -> Country(cc, l.size, l.map { it.second }.filter { it > 0 }.minOrNull() ?: -1) }
+        .sortedWith(compareBy({ if (it.bestPing > 0) it.bestPing else Int.MAX_VALUE }, { it.code }))
+
+    /** Regional-indicator flag for a two-letter code. */
+    fun flag(cc: String): String = if (cc.length != 2) "" else
+        String(Character.toChars(0x1F1E6 + (cc[0].uppercaseChar() - 'A'))) + String(Character.toChars(0x1F1E6 + (cc[1].uppercaseChar() - 'A')))
 
     private fun fronted(front: String, host: String) = JSONObject().put("fronted", JSONObject().put("front", front).put("host", host))
 

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# native/foxx/build.sh — Foxx core: the Arman VPN core (github.com/armanlife/arman-vpn-client, core/, GPL-3.0)
+# at a pinned commit, with BoltX's headless launcher (native/foxx/main.go) copied in as cmd/boltxfoxx so the
+# core's go.mod applies. Built GOOS=android (cgo, NDK clang) as the executable libfoxx.so (arm64).
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+ROOT="$PWD"
+COMMIT=dd90ff99e4e2aa3006154ef12a37e58cc0629689
+NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-}}"
+TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+W="$ROOT/.natives/arman"
+if [ ! -d "$W/.git" ] || [ "$(git -C "$W" rev-parse HEAD 2>/dev/null)" != "$COMMIT" ]; then
+  rm -rf "$W"; git init -q "$W"
+  git -C "$W" fetch -q --depth 1 https://github.com/armanlife/arman-vpn-client "$COMMIT"
+  git -C "$W" checkout -q FETCH_HEAD
+fi
+# BoltX never solves bot checks for the user: the core's automatic Fastly challenge answering (proof-of-work,
+# private access token, client metrics) is switched off. On HTTP 406 the core's own alternate route (relay / WARP
+# upstream) is still tried; otherwise sign-in reports the bot check, and only an image CAPTCHA that a person
+# answers in the core's panel can pass it.
+F="$W/core/internal/fxa/challenge.go"
+if ! grep -q 'boltxNoAutoChallenge' "$F"; then
+  perl -0pi -e 's/func solveFastlyChallenge\(ctx context.Context\) error \{\n/func solveFastlyChallenge(ctx context.Context) error {\n\tif boltxNoAutoChallenge {\n\t\treturn fmt.Errorf("Fastly bot check (HTTP 406): BoltX does not solve it automatically; try again later, through WARP mode or your relay")\n\t}\n/' "$F"
+  printf '\n// boltxNoAutoChallenge: set by BoltX\x27s build (no automatic bot-check solving).\nvar boltxNoAutoChallenge = true\n' >> "$F"
+fi
+grep -q 'if boltxNoAutoChallenge' "$F" || { echo "Foxx: could not switch off the automatic challenge solver" >&2; exit 1; }
+mkdir -p "$W/core/cmd/boltxfoxx" && cp "$ROOT/native/foxx/main.go" "$W/core/cmd/boltxfoxx/main.go"
+export GOTOOLCHAIN=local GOFLAGS=-mod=mod CGO_ENABLED=1 GOOS=android GOARCH=arm64
+export CC="$TC/aarch64-linux-android29-clang" CXX="$TC/aarch64-linux-android29-clang++"
+mkdir -p "$ROOT/app/src/main/jniLibs/arm64-v8a"
+( cd "$W/core" && go build -trimpath -ldflags="-s -w -checklinkname=0 -extldflags=-Wl,-z,max-page-size=16384,-z,common-page-size=16384" \
+    -o "$ROOT/app/src/main/jniLibs/arm64-v8a/libfoxx.so" ./cmd/boltxfoxx )
+# Host build of the same launcher for the CI smoke test (linux/amd64; the core/mobile Android files are skipped).
+mkdir -p "$ROOT/.natives/foxx-host"
+( cd "$W/core" && GOOS=linux GOARCH=amd64 CGO_ENABLED=1 CC=gcc CXX=g++ go build -trimpath -o "$ROOT/.natives/foxx-host/foxx" ./cmd/boltxfoxx )

@@ -28,6 +28,8 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -187,33 +189,84 @@ private fun Pill(modifier: Modifier, onClick: () -> Unit, content: @Composable (
     }
 }
 
+/** Name of the core carrying traffic; in Smart mode «هوشمند → core» so it is clear which core won. */
+internal fun connectedTitle(state: AppState, fa: Boolean): String {
+    val core = Cores.byId(state.connectedCore ?: state.coreId)
+    val name = if (fa) core.nameFa else core.nameEn
+    val smart = (state.launchedCore ?: state.coreId) == "auto" && core.id != "auto"
+    return if (smart) (if (fa) "هوشمند ← $name" else "Auto → $name") else name
+}
+
+/** Server / exit of the connected core when known: the route it took, the Xray config, or the chosen exit. */
+internal fun connectedServer(state: AppState, fa: Boolean): String? {
+    val core = state.connectedCore ?: state.coreId
+    state.connectedRoute?.let { return it }
+    return when (core) {
+        "xray" -> state.selectedServer?.remark?.ifBlank { null } ?: state.selectedServer?.host
+        "geph", "lantern" -> {
+            val key = if (core == "geph") "exit" else "location"
+            val v = state.coreSettings[core]?.get(key).orEmpty()
+            if (v.isEmpty()) null else state.dynamicOptions["$core/$key"]?.firstOrNull { it.value == v }?.label?.get(fa) ?: v
+        }
+        else -> null
+    }
+}
+
+internal fun bytes(n: Long): String = when {
+    n >= 1L shl 30 -> String.format(java.util.Locale.US, "%.2f GB", n / 1073741824.0)
+    n >= 1L shl 20 -> String.format(java.util.Locale.US, "%.1f MB", n / 1048576.0)
+    n >= 1L shl 10 -> String.format(java.util.Locale.US, "%.0f KB", n / 1024.0)
+    else -> "$n B"
+}
+
+internal fun duration(ms: Long): String {
+    val t = (ms / 1000).coerceAtLeast(0)
+    return String.format(java.util.Locale.US, "%02d:%02d:%02d", t / 3600, t / 60 % 60, t % 60)
+}
+
 @Composable
 private fun ConnectedCard(state: AppState, fa: Boolean) {
+    val frozen = LocalFrozenTime.current
+    var now by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(state.connectedAt) {
+        if (frozen != null) return@LaunchedEffect
+        while (true) { now = System.currentTimeMillis(); delay(1000) }
+    }
     Glass(Modifier.fillMaxWidth(), glow = true) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RoundFlag(state.shownCountry, 34.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    T(state.shownCountry?.let { Countries.name(it, fa) } ?: "…", size = 15.sp, weight = FontWeight.Medium)
+                    T(connectedTitle(state, fa), size = 15.sp, weight = FontWeight.SemiBold, maxLines = 1)
                     val via = when (state.connectedVia) {
                         "warp" -> if (fa) " · از راه وارپ" else " · via WARP"
                         "xray" -> if (fa) " · از داخل ایکسری" else " · inside Xray"
                         else -> ""
                     }
-                    T("\u200E" + (state.exitIp ?: "…") + via, color = BX.Muted, size = 12.sp)
-                    state.connectedRoute?.let { T("\u200E" + it, color = BX.Faint, size = 11.sp) }
+                    val country = state.shownCountry?.let { Countries.name(it, fa) }
+                    val exit = listOfNotNull(country, state.exitIp?.let { "\u200E$it" }).joinToString(" · ")
+                        .ifBlank { if (fa) "در حال گرفتن آی‌پی خروجی…" else "Checking exit IP…" }
+                    T(exit + via, color = BX.Muted, size = 12.sp, maxLines = 1)
+                    connectedServer(state, fa)?.let { T("\u200E" + it, color = BX.Faint, size = 11.sp, maxLines = 1) }
                 }
                 if (state.livePing > 0) {
                     SignalBars(state.livePing)
                     Spacer(Modifier.width(6.dp))
                     T("\u200E${state.livePing} ms", color = BX.Turquoise, size = 14.sp, weight = FontWeight.SemiBold)
                 } else {
-                    T("— ms", color = BX.Faint, size = 14.sp)
+                    T(if (fa) "پینگ…" else "ping…", color = BX.Faint, size = 13.sp)
                 }
             }
             Spacer(Modifier.height(10.dp))
             SpeedLine(state.speedHistory)
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val since = state.connectedAt
+                T("\u200E" + (if (since > 0) duration((if (frozen != null) since + 754_000 else now) - since) else "00:00:00"), color = BX.TurquoiseSoft, size = 12.sp, weight = FontWeight.Medium)
+                Spacer(Modifier.weight(1f))
+                T("\u200E↓ ${bytes(state.rxTotal)}   ↑ ${bytes(state.txTotal)}", color = BX.Muted, size = 12.sp)
+            }
         }
     }
 }
