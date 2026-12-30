@@ -102,6 +102,12 @@ class MainActivity : ComponentActivity() {
 
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    /** Foxx sign-in (Mozilla's page in BoltX's own view) came back: show the new account. */
+    private val fxaSignIn = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        refreshCoreInfo()
+        if (vm.state.foxx.open) vm.state.foxx.backend?.refresh() else vm.state.foxx.backend?.closed()
+    }
+
     /** Result text of a QR scan / QR image goes to the Xray tab's importer. */
     var onQrText: ((String) -> Unit)? = null
 
@@ -144,6 +150,9 @@ class MainActivity : ComponentActivity() {
         }
         state.tools = tools
         state.onCoreAction = { core, key -> coreAction(core, key) }
+        state.foxx.backend = app.boltx.vpn.FoxxController(this, state.foxx, { state.lang == Lang.FA }) {
+            fxaSignIn.launch(Intent(this, FxaSignInActivity::class.java))
+        }
         refreshCoreInfo()
         observeVpn()
         setContent {
@@ -190,9 +199,17 @@ class MainActivity : ComponentActivity() {
     private fun refreshCoreInfo() {
         val state = vm.state
         state.coreInfo["warp/forgetRoutes"] = LearnedRoutes(this).count("warp").toString()
+        if (Plan.foxxShipped) {
+            val n = File(app.boltx.vpn.Foxx.dir(this), "accounts").listFiles()?.count { it.isDirectory } ?: 0
+            state.foxxHasAccount = n > 0
+            state.coreInfo["mozilla/account"] = if (state.lang == Lang.FA) (if (n > 0) "$n حساب" else "حسابی ندارد") else (if (n > 0) "$n account${if (n > 1) "s" else ""}" else "none")
+        }
         if (Plan.lanternShipped) {
             val auto = Opt("", L("خودکار", "Auto"))
-            state.dynamicOptions["lantern/location"] = listOf(auto) + Lantern(this).servers().map { (tag, label) -> Opt(tag, L(label, label)) }
+            val ln = Lantern(this)
+            state.dynamicOptions["lantern/country"] = listOf(auto) + ln.countries().map { (cc, en) -> Opt(cc, L(app.boltx.data.Countries.name(cc, true).let { if (it == cc.uppercase()) en else it }, en)) }
+            state.coreInfo["lantern/quota"] = ln.quotaText(state.lang == Lang.FA)
+                ?: if (state.lang == Lang.FA) "هنوز گزارشی نیامده؛ بعد از اتصال لنترن از سرورش خوانده می‌شود" else "No report yet; read from Lantern's server once connected"
         }
         if (Plan.gephShipped) {
             val g = Geph(this)
@@ -254,7 +271,8 @@ class MainActivity : ComponentActivity() {
             "geph/refreshServers" -> gephRefresh()
             "geph/guestLogin" -> gephRefresh(signUpOnly = true)
             "geph/logout" -> if (gephBusy == null) { Geph(this).signOut(); VpnBus.log("geph", "signed out: saved account cleared") }
-            "mozilla/panel" -> startActivity(Intent(this, FoxxPanelActivity::class.java))
+            "mozilla/signIn" -> fxaSignIn.launch(Intent(this, FxaSignInActivity::class.java))
+            "mozilla/manage" -> { vm.state.foxx.page = app.boltx.data.FoxxPage.Main; vm.state.foxx.open = true }
             "warp/resetAccount" -> { Masque(this).resetAccount(); getSharedPreferences("warp", MODE_PRIVATE).edit().clear().apply() }
         }
         refreshCoreInfo()
@@ -304,6 +322,12 @@ class MainActivity : ComponentActivity() {
                 if (st.state == ConnState.Idle) {
                     state.livePing = 0; state.exitIp = null; state.liveCountry = null; state.speedHistory.clear(); state.liveRx = 0
                     st.error?.let { err ->
+                        val marker = BoltVpnService.LANTERN_COUNTRY_FAILED
+                        if (err.contains(marker)) {
+                            // «از من بپرس»: show the prompt; the country and the core stay as the user chose.
+                            state.lanternPrompt = err.substringAfter(marker).take(2)
+                            state.notice = null
+                        } else
                         state.notice = (if (state.lang == Lang.FA) "اتصال برقرار نشد: " else "Could not connect: ") + err
                         VpnBus.set { it.copy(error = null) }
                     }

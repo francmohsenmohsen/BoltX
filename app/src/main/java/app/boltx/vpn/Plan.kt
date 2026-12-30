@@ -62,7 +62,8 @@ object Plan {
             steps.put(s)
         }
         val timeout = (values(state, "auto")["timeout"]?.toIntOrNull() ?: 12).coerceIn(4, 120)
-        val use = settingsFor(ids, fallback, values(state, "mozilla")["warpMode"] == "true")
+        // Foxx's WARP is the Foxx core's own (Foxx › WARP), not BoltX's WARP core.
+        val use = settingsFor(ids, fallback, false)
         val plan = JSONObject()
             .put("steps", steps)
             .put("launched", coreId)
@@ -78,7 +79,7 @@ object Plan {
             if (wv["chain"] == "xray" && link != null) warp.put("chainLink", link)
             plan.put("warp", warp)
         }
-        if ("lantern" in use) plan.put("lantern", JSONObject(values(state, "lantern")))
+        if ("lantern" in use) { plan.put("lantern", JSONObject(values(state, "lantern") + state.lanternOnce)); state.lanternOnce = emptyMap() }
         if ("geph" in use) plan.put("geph", JSONObject(values(state, "geph")))
         if ("mozilla" in use) plan.put("foxx", JSONObject(values(state, "mozilla")))
         return Result.Ok(plan.toString())

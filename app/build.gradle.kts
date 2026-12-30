@@ -86,6 +86,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
+    implementation("androidx.webkit:webkit:1.12.1")
     // Xray core (patterniha/AndroidLibXrayLite, MPL-2.0 wrapper of Xray-core MPL-2.0); fetched by scripts/fetch-natives.sh.
     implementation(files("libs/libv2ray.aar"))
     implementation("androidx.compose.ui:ui")

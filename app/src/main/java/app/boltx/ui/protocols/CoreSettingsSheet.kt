@@ -229,9 +229,26 @@ private fun FieldView(
     f: Field, v: String, fa: Boolean, options: List<Opt>, info: String?, onAction: () -> Unit, onChange: (String) -> Unit,
 ) {
     if (f.kind == FieldKind.Info) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+        val text = info ?: "…"
+        if (text.length > 22) {
+            // A sentence (e.g. Lantern's «حجم رایگان»): under the label, wrapped.
+            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp)) {
+                T(f.label.get(fa), size = 14.sp, weight = FontWeight.Medium)
+                T(text, color = BX.TurquoiseSoft, size = 13.sp, maxLines = 4)
+            }
+        } else Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
             T(f.label.get(fa), size = 14.sp, weight = FontWeight.Medium, modifier = Modifier.weight(1f))
-            T(info ?: "…", color = BX.TurquoiseSoft, size = 13.sp)
+            T(text, color = BX.TurquoiseSoft, size = 13.sp)
+        }
+        return
+    }
+    if (f.kind == FieldKind.Note) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).clip(RoundedCornerShape(16.dp))
+                .background(BX.Turquoise.copy(alpha = 0.08f)).padding(12.dp),
+        ) {
+            T(f.label.get(fa), size = 13.sp, weight = FontWeight.Bold)
+            f.hint?.let { T(it.get(fa), color = BX.Muted, size = 12.sp, maxLines = 12) }
         }
         return
     }
@@ -261,7 +278,7 @@ private fun FieldView(
                 FieldKind.Number -> TextPill(v, f.placeholder, f.unit, numeric = true) { onChange(it.filter(Char::isDigit).take(5)) }
                 FieldKind.List -> EditableList(v.split('\n').filter { it.isNotBlank() }, f.placeholder) { onChange(it.joinToString("\n")) }
                 FieldKind.Order -> OrderList(orderOf(v), fa) { onChange(it.joinToString("\n")) }
-                FieldKind.Toggle, FieldKind.Action, FieldKind.Info -> Unit
+                FieldKind.Toggle, FieldKind.Action, FieldKind.Info, FieldKind.Note -> Unit
             }
         }
         f.hint?.let {

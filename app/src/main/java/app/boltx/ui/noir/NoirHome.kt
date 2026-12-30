@@ -136,12 +136,17 @@ fun NoirHomeScreen(state: AppState, time: Float, onOpenProtocols: () -> Unit, on
 
         ConnectControl(state, time)
 
+        if (state.conn == ConnState.Connected) NoirSessionCard(state, fa)
+        app.boltx.ui.home.FoxxSignInPrompt(state, fa)
+
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            val core = Cores.byId(state.coreId)
+            // While connected: the core really carrying traffic (in Smart mode «هوشمند ← winner»).
+            val core = Cores.byId(if (state.conn == ConnState.Connected) state.connectedCore ?: state.coreId else state.coreId)
             app.boltx.ui.home.Pill(Modifier.weight(1f), onClick = onOpenProtocols) {
                 CoreLogo(core, 26.dp)
                 Spacer(Modifier.width(8.dp))
-                T(if (fa) core.nameFa else core.nameEn, size = 14.sp, weight = FontWeight.Medium)
+                T(if (state.conn == ConnState.Connected) app.boltx.ui.home.connectedTitle(state, fa) else if (fa) core.nameFa else core.nameEn,
+                    size = 14.sp, weight = FontWeight.Medium, maxLines = 1)
             }
             app.boltx.ui.home.LocationPill(Modifier.weight(1f), state, fa, onOpenXray)
         }
@@ -401,6 +406,45 @@ private fun FlipTile(c: Char, i: Int, w: Dp) {
 
 // ------------------------------------------------------------------ blocks
 
+/** Connected session, the same real data as BoltX's Home card: core (Smart winner), exit country/IP, server, ping, duration, bytes. */
+@Composable
+private fun NoirSessionCard(state: AppState, fa: Boolean) {
+    val frozen = app.boltx.ui.theme.LocalFrozenTime.current
+    var now by remember { androidx.compose.runtime.mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(state.connectedAt) {
+        if (frozen != null) return@LaunchedEffect
+        while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) }
+    }
+    Glass(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CoreLogo(Cores.byId(state.connectedCore ?: state.coreId), 22.dp)
+                Spacer(Modifier.width(8.dp))
+                T(app.boltx.ui.home.connectedTitle(state, fa), size = 15.sp, weight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+                if (state.livePing > 0) {
+                    SignalBars(state.livePing); Spacer(Modifier.width(6.dp))
+                    T("\u200E${state.livePing} ms", size = 14.sp, weight = FontWeight.SemiBold)
+                } else T(tr("پینگ…", "ping…"), color = BX.Faint, size = 13.sp)
+            }
+            val cc = state.shownCountry
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (cc != null) { RoundFlag(cc, 18.dp); Spacer(Modifier.width(6.dp)) }
+                val exit = listOfNotNull(cc?.let { Countries.name(it, fa) }, state.exitIp?.let { "\u200E$it" }).joinToString(" · ")
+                    .ifBlank { tr("در حال گرفتن آی‌پی خروجی…", "Checking exit IP…") }
+                T(exit, color = BX.Muted, size = 12.sp, maxLines = 1)
+            }
+            app.boltx.ui.home.connectedServer(state, fa)?.let { T("\u200E" + it, color = BX.Faint, size = 11.sp, maxLines = 1) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val since = state.connectedAt
+                T("\u200E" + (if (since > 0) app.boltx.ui.home.duration((if (frozen != null) since + 754_000 else now) - since) else "00:00:00"),
+                    size = 12.sp, weight = FontWeight.Medium)
+                Spacer(Modifier.weight(1f))
+                T("\u200E↓ ${app.boltx.ui.home.bytes(state.rxTotal)}   ↑ ${app.boltx.ui.home.bytes(state.txTotal)}", color = BX.Muted, size = 12.sp)
+            }
+        }
+    }
+}
+
 @Composable
 private fun Block(title: String, sub: String? = null, content: @Composable () -> Unit) {
     Glass(Modifier.fillMaxWidth()) {
@@ -475,7 +519,9 @@ private fun SpeedBlock(state: AppState) {
 
 @Composable
 private fun QuickBlock(state: AppState) {
-    val idle = state.conn == ConnState.Idle
+    // Strict core selection: quick-connect starts Xray only when Xray is the chosen core; it never switches cores itself.
+    val xrayChosen = state.coreId == "xray"
+    val idle = state.conn == ConnState.Idle && xrayChosen
     val best = state.xrayServers.filter { (it.pingMs ?: -1) >= 0 }.sortedBy { it.pingMs }.take(3)
     Block(tr("اتصال سریع", "Quick connect"), tr("سریع‌ترین سرورهای تست‌شده", "fastest tested servers")) {
         if (best.isEmpty()) {
@@ -484,7 +530,7 @@ private fun QuickBlock(state: AppState) {
             best.forEach { srv ->
                 Row(
                     Modifier.fillMaxWidth().alpha(if (idle) 1f else 0.45f).clip(RoundedCornerShape(12.dp))
-                        .let { m -> if (idle) m.pressable { state.selectServer(srv.id); state.selectCore("xray"); state.toggleConnection() } else m }
+                        .let { m -> if (idle) m.pressable { state.selectServer(srv.id); state.toggleConnection() } else m }
                         .padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -494,7 +540,8 @@ private fun QuickBlock(state: AppState) {
                     T("\u200E${srv.pingMs} ms", color = BX.Muted, size = 12.sp)
                 }
             }
-            if (!idle) T(tr("برای اتصال سریع اول قطع کن", "Disconnect first to quick-connect"), color = BX.Faint, size = 11.sp)
+            if (!xrayChosen) T(tr("اتصال سریع فقط با هسته ایکسری؛ هسته انتخابی شما ${Cores.byId(state.coreId).nameFa} است", "Quick connect uses Xray only; your chosen core is ${Cores.byId(state.coreId).nameEn}"), color = BX.Faint, size = 11.sp, maxLines = 2)
+            else if (!idle) T(tr("برای اتصال سریع اول قطع کن", "Disconnect first to quick-connect"), color = BX.Faint, size = 11.sp)
         }
     }
 }

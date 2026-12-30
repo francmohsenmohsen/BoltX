@@ -13,6 +13,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -123,6 +127,7 @@ fun HomeScreen(state: AppState, onOpenProtocols: () -> Unit, onOpenXray: () -> U
         ) {
             ConnectedCard(state, fa)
         }
+        FoxxSignInPrompt(state, fa)
 
         Spacer(Modifier.height(14.dp))
 
@@ -166,7 +171,7 @@ internal fun LocationPill(modifier: Modifier, state: AppState, fa: Boolean, onOp
                 T(server.remark, size = 14.sp, weight = FontWeight.Medium)
             }
             core == "lantern" || core == "geph" -> {
-                val key = if (core == "geph") "exit" else "location"
+                val key = if (core == "geph") "exit" else "country"
                 val loc = state.coreSettings[core]?.get(key).orEmpty()
                 val label = state.dynamicOptions["$core/$key"]?.firstOrNull { it.value == loc && loc.isNotEmpty() }?.label?.get(fa)
                 RoundFlag(null, 26.dp)
@@ -189,6 +194,24 @@ internal fun Pill(modifier: Modifier, onClick: () -> Unit, content: @Composable 
     }
 }
 
+/**
+ * Foxx chosen without a Firefox account: a clear «ورود به حساب Firefox» button on Home (both designs), opening
+ * BoltX's own Foxx sign-in. Hidden once an account exists or while connecting / connected.
+ */
+@Composable
+internal fun FoxxSignInPrompt(state: AppState, fa: Boolean) {
+    if (state.coreId != "mozilla" || state.foxxHasAccount || state.conn != ConnState.Idle) return
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp)).background(BX.Turquoise)
+                .clickable { state.onCoreAction?.invoke("mozilla", "signIn") },
+            contentAlignment = Alignment.Center,
+        ) { T(if (fa) "ورود به حساب Firefox" else "Sign in to Firefox account", color = BX.OnAccent, size = 15.sp, weight = FontWeight.Bold) }
+        Spacer(Modifier.height(6.dp))
+        T(if (fa) "Foxx بدون حساب Firefox وصل نمی‌شود" else "Foxx needs your Firefox account to connect", color = BX.Muted, size = 12.sp)
+    }
+}
+
 /** Name of the core carrying traffic; in Smart mode «هوشمند → core» so it is clear which core won. */
 internal fun connectedTitle(state: AppState, fa: Boolean): String {
     val core = Cores.byId(state.connectedCore ?: state.coreId)
@@ -204,7 +227,7 @@ internal fun connectedServer(state: AppState, fa: Boolean): String? {
     return when (core) {
         "xray" -> state.selectedServer?.remark?.ifBlank { null } ?: state.selectedServer?.host
         "geph", "lantern" -> {
-            val key = if (core == "geph") "exit" else "location"
+            val key = if (core == "geph") "exit" else "country"
             val v = state.coreSettings[core]?.get(key).orEmpty()
             if (v.isEmpty()) null else state.dynamicOptions["$core/$key"]?.firstOrNull { it.value == v }?.label?.get(fa) ?: v
         }

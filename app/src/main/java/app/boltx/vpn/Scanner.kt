@@ -22,7 +22,20 @@ object Scanner {
     data class Hit(val host: String, val port: Int, val sni: String, val ms: Long)
 
     val MASQUE_PORTS = listOf(443, 500, 1701, 4500, 4443, 8443, 8095)
-    val WG_PORTS = listOf(2408, 500, 1701, 4500, 878, 894, 908, 4198, 2371, 4233, 8854)
+    /**
+     * WireGuard ports: Cloudflare's documented WARP ports first (default UDP 2408, fallbacks 500 / 1701 / 4500,
+     * developers.cloudflare.com/cloudflare-one/.../deployment/firewall), then the other ports WARP's ingress is known to
+     * answer on. 8854 is not in Cloudflare's list and is never scanned.
+     */
+    val WG_DOCUMENTED_PORTS = listOf(2408, 500, 1701, 4500)
+    val WG_PORTS = WG_DOCUMENTED_PORTS + listOf(
+        854, 859, 864, 878, 880, 890, 891, 894, 903, 908, 928, 934, 939, 942, 943, 945, 946, 955, 968, 987, 988,
+        1002, 1010, 1014, 1018, 1070, 1074, 1180, 1387, 1843, 2371, 2506, 3138, 3476, 3581, 3854, 4177, 4198, 4233,
+        5279, 5956, 7103, 7152, 7156, 7281, 7559, 8319, 8742, 8886,
+    )
+
+    /** Half of the scanned endpoints use a documented port, the rest any port of [WG_PORTS]. */
+    fun wgPort(rnd: Random): Int = if (rnd.nextBoolean()) WG_DOCUMENTED_PORTS[rnd.nextInt(WG_DOCUMENTED_PORTS.size)] else WG_PORTS[rnd.nextInt(WG_PORTS.size)]
 
     private fun budget(intensity: String, fast: Int, balanced: Int, deep: Int) =
         when (intensity) { "fast" -> fast; "deep" -> deep; else -> balanced }
@@ -67,8 +80,8 @@ object Scanner {
         val m = WarpScanMode.of(mode)
         val n = m.candidates
         val v4pools = listOf("162.159.192", "162.159.193", "162.159.195", "188.114.96", "188.114.97", "188.114.98", "188.114.99")
-        fun v4(): Pair<String, Int> = "${v4pools[rnd.nextInt(v4pools.size)]}.${rnd.nextInt(1, 255)}" to WG_PORTS[rnd.nextInt(WG_PORTS.size)]
-        fun v6(): Pair<String, Int> = "2606:4700:${if (rnd.nextBoolean()) "d0" else "d1"}::${Integer.toHexString(rnd.nextInt(1, 0xffff))}:${Integer.toHexString(rnd.nextInt(1, 0xffff))}" to WG_PORTS[rnd.nextInt(WG_PORTS.size)]
+        fun v4(): Pair<String, Int> = "${v4pools[rnd.nextInt(v4pools.size)]}.${rnd.nextInt(1, 255)}" to wgPort(rnd)
+        fun v6(): Pair<String, Int> = "2606:4700:${if (rnd.nextBoolean()) "d0" else "d1"}::${Integer.toHexString(rnd.nextInt(1, 0xffff))}:${Integer.toHexString(rnd.nextInt(1, 0xffff))}" to wgPort(rnd)
         fun fill(out: LinkedHashSet<Pair<String, Int>>, size: Int, gen: () -> Pair<String, Int>) {
             var guard = 0
             while (out.size < size && guard++ < size * 20) out += gen()

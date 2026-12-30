@@ -209,6 +209,61 @@ fun BoltXApp(
                     CoreSettingsSheet(state, id, onClose = { state.settingsCoreId = null }, initiallyMore = coreSheetMoreOpen)
                 }
             }
+
+            // BoltX's own Foxx screens (sign-in, accounts, server, WARP, settings), over everything.
+            val closeFoxx = { state.foxx.open = false; state.foxx.backend?.closed(); Unit }
+            BackHandler(enabled = state.foxx.open) { closeFoxx() }
+            AnimatedVisibility(state.foxx.open, enter = fadeIn(), exit = fadeOut()) {
+                app.boltx.ui.foxx.FoxxScreen(state.foxx, onClose = closeFoxx)
+            }
+
+            // Lantern: the chosen country did not connect and «از من بپرس» is set — ask, never switch by itself.
+            state.lanternPrompt?.let { cc ->
+                LanternCountryPrompt(state, cc)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LanternCountryPrompt(state: AppState, cc: String) {
+    val fa = state.lang == Lang.FA
+    val name = app.boltx.data.Countries.name(cc, fa)
+    val bold = androidx.compose.ui.text.font.FontWeight.Bold
+    // Drawn in the app's own tree (not a separate dialog window) so it also shows in screenshot tests.
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
+            .clickable(remember { MutableInteractionSource() }, null) { state.lanternPrompt = null },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.padding(24.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(BX.Midnight2)
+                .clickable(remember { MutableInteractionSource() }, null) {}.padding(20.dp),
+        ) {
+            T(if (fa) "کشور انتخابی وصل نشد" else "The chosen country did not connect", size = 17.sp, weight = bold)
+            Spacer(Modifier.height(8.dp))
+            T(if (fa) "لنترن نتوانست با سرورهای $name وصل شود. کشور و هسته خودبه‌خود عوض نمی‌شوند؛ انتخاب با شماست."
+              else "Lantern could not connect through $name. BoltX does not switch the country or the core by itself; it's your choice.",
+              color = BX.Muted, size = 13.sp, maxLines = 5)
+            Spacer(Modifier.height(14.dp))
+            Box(
+                Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp)).background(BX.Turquoise).clickable {
+                    state.lanternPrompt = null
+                    state.lanternOnce = mapOf("country" to "")
+                    if (state.conn == ConnState.Idle) state.toggleConnection()
+                },
+                contentAlignment = Alignment.Center,
+            ) { T(if (fa) "این بار کشور خودکار" else "Auto country this time", color = BX.OnAccent, size = 14.sp, weight = bold) }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth()) {
+                Box(Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(21.dp)).background(BX.GlassStrong).clickable {
+                    state.lanternPrompt = null
+                    if (state.conn == ConnState.Idle) state.toggleConnection()
+                }, contentAlignment = Alignment.Center) { T(if (fa) "دوباره $name" else "Retry $name", size = 13.sp) }
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(21.dp)).background(BX.GlassStrong).clickable { state.lanternPrompt = null },
+                    contentAlignment = Alignment.Center) { T(if (fa) "بستن" else "Close", color = BX.Muted, size = 13.sp) }
+            }
         }
     }
 }

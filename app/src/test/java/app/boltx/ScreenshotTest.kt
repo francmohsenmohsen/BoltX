@@ -182,4 +182,78 @@ class ScreenshotTest {
     @Test fun noirXray() = shot("noir-xray", Tab.Xray, look = noirLight)
     @Test fun boltxLightHome() = shot("boltx-light-home", Tab.Home, look = Appearance(theme = ThemeMode.Light))
     @Test fun scaled130() = shot("scale-130", Tab.Settings, look = Appearance(scale = 130))
+
+    // ---------------------------------------------------------------- build.13
+
+    private fun has(text: String) = assert(rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()) { "missing on screen: $text" }
+
+    /** Noir home uses the same real data as BoltX's card: Smart winner, ping, exit country/IP, server, duration, bytes. */
+    @Config(sdk = [34], qualifiers = "w411dp-h1400dp-xxhdpi")
+    @Test fun noirHomeConnectedSmart() = shot("noir-home-connected-smart", Tab.Home, look = Appearance(design = Design.Noir, theme = ThemeMode.Dark), check = {
+        has("هوشمند ← وارپ")
+        has("\u200E↓ 46.3 MB   ↑ 3.1 MB")
+    }) {
+        selectCore("auto"); launchedCore = "auto"; connectedCore = "warp"
+        conn = ConnState.Connected; livePing = 182; exitIp = "104.28.211.7"; liveCountry = "de"; connectedRoute = "WireGuard · 162.159.192.7:2408"
+        connectedAt = 1_000_000L; rxTotal = 48_500_000L; txTotal = 3_200_000L
+    }
+
+    /** Foxx chosen without an account: the «ورود به حساب Firefox» button is on Home. */
+    @Test fun homeFoxxNoAccount() = shot("home-foxx-signin", Tab.Home, check = {
+        has("ورود به حساب Firefox")
+    }) { selectCore("mozilla"); foxxHasAccount = false }
+
+    @Test fun noirHomeFoxxNoAccount() = shot("noir-home-foxx-signin", Tab.Home, look = noirLight, check = {
+        has("ورود به حساب Firefox")
+    }) { selectCore("mozilla"); foxxHasAccount = false }
+
+    @Test fun sheetFoxx() = shot("sheet-foxx", Tab.Protocols, check = {
+        has("ورود به حساب Firefox")
+        has("حساب‌ها، سرور، WARP و تنظیمات Foxx")
+    }) { selectCore("mozilla"); settingsCoreId = "mozilla"; coreInfo["mozilla/account"] = "حسابی ندارد" }
+
+    private fun AppState.demoFoxx(page: app.boltx.data.FoxxPage) {
+        selectCore("mozilla")
+        foxx.open = true; foxx.page = page
+        foxx.accounts += app.boltx.data.FoxxAccount("a1", "jansnojan@gmail.com", 0, true, true, "ready", "", true, 0, 0, "")
+        foxx.accounts += app.boltx.data.FoxxAccount("a2", "second.fox@example.com", 1, true, false, "ready", "", false, 50_000_000_000, 31_400_000_000, "")
+        foxx.locations += app.boltx.data.FoxxLocation("DE", "Germany", "Frankfurt", true, 96, "")
+        foxx.locations += app.boltx.data.FoxxLocation("NL", "Netherlands", "Amsterdam", false, 118, "")
+        foxx.locations += app.boltx.data.FoxxLocation("US", "United States", "New York", false, 0, "timeout")
+        foxx.selection = "DE"
+        foxx.config = org.json.JSONObject("{}")
+        foxx.warpSniNow = "android.chat.openai.com"
+    }
+
+    @Config(sdk = [34], qualifiers = "w411dp-h2000dp-xxhdpi")
+    @Test fun foxxScreen() = shot("foxx", Tab.Protocols, check = {
+        has("ورود به حساب Firefox")
+        has("فعال")
+        has("∞ حجم نامحدود")
+    }) { demoFoxx(app.boltx.data.FoxxPage.Main) }
+
+    @Config(sdk = [34], qualifiers = "w411dp-h2300dp-xxhdpi")
+    @Test fun foxxWarp() = shot("foxx-warp", Tab.Protocols, check = {
+        has("حالت WARP")
+        has("تست WARP")
+    }) { demoFoxx(app.boltx.data.FoxxPage.Warp) }
+
+    /** Lantern: «کشور» from Lantern's own list, «اگر کشور انتخابی وصل نشد», «حجم رایگان» from its data-cap report, and the explainer. */
+    @Config(sdk = [34], qualifiers = "w411dp-h1600dp-xxhdpi")
+    @Test fun sheetLanternCountry() = shot("sheet-lantern-country", Tab.Protocols, check = {
+        has("اگر کشور انتخابی وصل نشد")
+        has("لنترن الان برای شما سقف حجم ندارد")
+        has("این چطور کار می‌کند")
+    }) {
+        selectCore("lantern"); settingsCoreId = "lantern"
+        dynamicOptions["lantern/country"] = listOf(app.boltx.data.Opt("", app.boltx.data.L("خودکار", "Auto"))) +
+            listOf("de" to "آلمان", "nl" to "هلند", "us" to "آمریکا", "gb" to "انگلستان").map { (cc, n) -> app.boltx.data.Opt(cc, app.boltx.data.L(n, cc)) }
+        setCoreValue("lantern", app.boltx.data.CoreSettingsSchema.fields("lantern").first { it.key == "country" }, "de")
+        coreInfo["lantern/quota"] = "لنترن الان برای شما سقف حجم ندارد"
+    }
+
+    @Test fun lanternPrompt() = shot("lantern-prompt", Tab.Home, check = {
+        has("کشور انتخابی وصل نشد")
+        has("این بار کشور خودکار")
+    }) { selectCore("lantern"); lanternPrompt = "de" }
 }

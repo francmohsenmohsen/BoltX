@@ -27,7 +27,7 @@
         </activity>
 
         <activity
-            android:name=".FoxxPanelActivity"
+            android:name=".FxaSignInActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density" />
 

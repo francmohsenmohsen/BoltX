@@ -27,8 +27,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/getlantern/radiance/account"
 	"github.com/getlantern/radiance/backend"
 	"github.com/getlantern/radiance/common/settings"
+	"github.com/getlantern/radiance/servers"
 )
 
 func emit(event string, kv map[string]any) {
@@ -101,6 +103,8 @@ func main() {
 	data := flag.String("data", "", "data directory (required)")
 	socks := flag.String("socks", "127.0.0.1:10810", "loopback address of the mixed SOCKS5/HTTP listener")
 	location := flag.String("location", "", "server tag to use (empty = Lantern's automatic choice)")
+	country := flag.String("country", "", "ISO country code of Lantern's servers to use (empty = automatic)")
+	onFail := flag.String("on-fail", "ask", "when -country does not connect: ask (exit with country_failed) or auto (Lantern picks)")
 	adBlock := flag.Bool("ad-block", false, "Lantern ad blocking")
 	smart := flag.Bool("smart-routing", false, "Lantern smart routing (only blocked sites through the proxy)")
 	telemetry := flag.Bool("telemetry", false, "send Lantern telemetry")
@@ -189,8 +193,71 @@ func main() {
 
 	be.Start()
 
+	// The server list as soon as Lantern's config has it (the «کشور» picker needs it even when a connect fails).
+	lanternServers := func() []*servers.Server {
+		var out []*servers.Server
+		for _, sv := range be.AllServers() {
+			if sv != nil && sv.IsLantern {
+				out = append(out, sv)
+			}
+		}
+		return out
+	}
+	if *country != "" {
+		want := strings.ToUpper(*country)
+		var tags []string
+		for i := 0; i < 90 && ctx.Err() == nil; i++ {
+			if list := lanternServers(); len(list) > 0 {
+				printServers(be)
+				for _, sv := range list {
+					if strings.EqualFold(sv.Location.CountryCode, want) {
+						tags = append(tags, sv.Tag)
+					}
+				}
+				break
+			}
+			if !sleep(ctx, time.Second) {
+				return
+			}
+		}
+		connected := false
+		if len(tags) == 0 {
+			status("no Lantern server in " + want)
+		}
+		for round := 0; round < 2 && !connected && len(tags) > 0; round++ {
+			for _, tag := range tags {
+				status("connecting to " + want + " (" + tag + ")")
+				if err := be.ConnectVPN(ctx, tag); err == nil {
+					connected = true
+					break
+				} else if ctx.Err() != nil {
+					return
+				} else {
+					status(fmt.Sprintf("%s (%s) failed: %v", want, tag, err))
+				}
+			}
+			if !connected && !sleep(ctx, 2*time.Second) {
+				return
+			}
+		}
+		if !connected {
+			reason := "no server of this country in Lantern's list"
+			if len(tags) > 0 {
+				reason = fmt.Sprintf("%d server(s) of this country did not connect", len(tags))
+			}
+			if *onFail != "auto" {
+				emit("country_failed", map[string]any{"country": want, "reason": reason})
+				os.Exit(3)
+			}
+			status(want + ": " + reason + "; picking another country automatically")
+			*location = ""
+		} else {
+			*location = "\x00connected"
+		}
+	}
+
 	backoff = 2 * time.Second
-	for {
+	for *location != "\x00connected" {
 		status("connecting")
 		err := be.ConnectVPN(ctx, *location)
 		if err == nil {
@@ -213,8 +280,37 @@ func main() {
 			printServers(be)
 		}
 	}()
+	// «حجم رایگان»: Lantern's own data-cap report for this device, once and then on every update of its stream.
+	go func() {
+		if !sleep(ctx, 4*time.Second) {
+			return
+		}
+		if info, err := be.DataCapInfo(ctx); err == nil && info != nil {
+			emitDataCap(info)
+		} else if err != nil {
+			status("datacap: " + err.Error())
+		}
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case info := <-be.DataCapUpdates():
+				if info != nil {
+					emitDataCap(info)
+				}
+			}
+		}
+	}()
 	<-ctx.Done()
 	_ = be.DisconnectVPN()
+}
+
+func emitDataCap(info *account.DataCapInfo) {
+	kv := map[string]any{"enabled": info.Enabled, "exhausted": info.Exhausted}
+	if u := info.Usage; u != nil {
+		kv["allotted"], kv["used"], kv["start"], kv["end"] = u.BytesAllotted, u.BytesUsed, u.AllotmentStartTime, u.AllotmentEndTime
+	}
+	emit("datacap", kv)
 }
 
 func printServers(be *backend.LocalBackend) {

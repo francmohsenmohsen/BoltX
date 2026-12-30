@@ -13,7 +13,10 @@ import java.security.cert.X509Certificate
 
 /** Settings of the Lantern sheet that the engine reads. */
 data class LanternOptions(
-    val location: String = "",
+    /** ISO country code of Lantern's servers to use ("" = Lantern's automatic choice). */
+    val country: String = "",
+    /** When that country's servers do not connect: "ask" (fail and ask the user) or "auto" (Lantern picks another country). */
+    val onFail: String = "ask",
     val smartRouting: Boolean = false,
     val adBlock: Boolean = false,
     val telemetry: Boolean = false,
@@ -36,7 +39,7 @@ class Lantern(private val ctx: Context) {
         val resolvers = resolvers()
         val args = mutableListOf(bin.absolutePath, "-data", dir.absolutePath, "-socks", "127.0.0.1:$port", "-locale", "fa-IR")
         if (resolvers.isNotEmpty()) args += listOf("-dns", resolvers.joinToString(","))
-        if (o.location.isNotBlank()) args += listOf("-location", o.location)
+        if (o.country.isNotBlank()) args += listOf("-country", o.country, "-on-fail", if (o.onFail == "auto") "auto" else "ask")
         if (o.smartRouting) args += "-smart-routing"
         if (o.adBlock) args += "-ad-block"
         if (o.telemetry) args += "-telemetry"
@@ -52,6 +55,7 @@ class Lantern(private val ctx: Context) {
                 val j = JSONObject(line)
                 val ev = j.optString("event")
                 if (ev == "servers") saveServers(j.optJSONArray("list") ?: JSONArray())
+                if (ev == "datacap") prefs.edit().putString("datacap", j.toString()).putLong("datacapAt", System.currentTimeMillis()).apply()
                 onEvent(ev, j)
             }
         }.start()
@@ -98,6 +102,33 @@ class Lantern(private val ctx: Context) {
             o.getString("tag") to label.ifBlank { o.getString("tag") }
         }
     }.getOrDefault(emptyList())
+
+    /** (country code, English name) of the countries in the last server list Lantern sent, for the «کشور» picker. */
+    fun countries(): List<Pair<String, String>> = runCatching {
+        val a = JSONArray(prefs.getString("servers", "[]"))
+        List(a.length()) { i -> a.getJSONObject(i) }.mapNotNull { o ->
+            val cc = o.optString("code").lowercase()
+            if (cc.length == 2) cc to o.optString("country").ifBlank { cc.uppercase() } else null
+        }.distinctBy { it.first }.sortedBy { it.second }
+    }.getOrDefault(emptyList())
+
+    /**
+     * «حجم رایگان»: what Lantern's server last reported for this device (radiance DataCapInfo), or null before any report.
+     * enabled=false → no cap now; otherwise used / allotted and when the allotment renews; exhausted → the cap is spent.
+     */
+    fun quotaText(fa: Boolean): String? = runCatching {
+        val j = JSONObject(prefs.getString("datacap", null) ?: return null)
+        if (!j.optBoolean("enabled")) return if (fa) "لنترن الان برای شما سقف حجم ندارد" else "Lantern has no data cap for you right now"
+        val allotted = j.optString("allotted").toLongOrNull() ?: 0L
+        val used = j.optString("used").toLongOrNull() ?: 0L
+        val end = j.optString("end").take(16).replace('T', ' ')
+        fun mb(b: Long) = if (b >= 1_000_000_000) String.format(java.util.Locale.US, "%.2f GB", b / 1e9) else String.format(java.util.Locale.US, "%.0f MB", b / 1e6)
+        when {
+            j.optBoolean("exhausted") -> if (fa) "حجم رایگان این دوره تمام شده${if (end.isNotBlank()) "؛ تمدید: \u200E$end UTC" else ""}" else "This period's free data is used up${if (end.isNotBlank()) "; renews $end UTC" else ""}"
+            allotted > 0 -> if (fa) "\u200E${mb(used)} / ${mb(allotted)}\u200F مصرف شده${if (end.isNotBlank()) "؛ تمدید: \u200E$end UTC" else ""}" else "${mb(used)} of ${mb(allotted)} used${if (end.isNotBlank()) "; renews $end UTC" else ""}"
+            else -> if (fa) "لنترن سقف حجم دارد ولی مقدارش را نفرستاده" else "Lantern reports a cap but no amount"
+        }
+    }.getOrNull()
 
     fun resetAccount() { dir.deleteRecursively(); prefs.edit().clear().apply() }
 

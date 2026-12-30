@@ -72,6 +72,55 @@ class WarpEndpointTest {
         assertTrue(4198 in Scanner.WG_PORTS && 1701 in Scanner.WG_PORTS)
     }
 
+    /** Only Cloudflare's WARP ports are scanned; 8854 (not in Cloudflare's list, seen on the phone) never is. */
+    @Test fun wgPortsOnlyWarpPorts() {
+        assertTrue(8854 !in Scanner.WG_PORTS)
+        assertEquals(listOf(2408, 500, 1701, 4500), Scanner.WG_PORTS.take(4))
+        for (seed in 0 until 20) for (ipv in listOf("v4", "v6", "both")) {
+            val c = Scanner.wgCandidates("full", ipv, Random(seed))
+            assertTrue(c.all { it.second in Scanner.WG_PORTS })
+        }
+    }
+
+    /**
+     * A blackholed endpoint (UDP sent, no reply ever, and the try ignores its own budget and blocks) is abandoned:
+     * the next endpoint starts within 12 s, in real time.
+     */
+    @Test fun blackholedEndpointIsAbandonedWithin12s() {
+        val hole = java.net.DatagramSocket(0, java.net.InetAddress.getLoopbackAddress())   // receives, never answers
+        val hung = mutableListOf<String>()
+        val t0 = System.currentTimeMillis()
+        var secondStartedAt = -1L
+        val out = EndpointRace<String>(10_000, 60_000, onHung = { e, _ -> hung += e }).run(sequenceOf("blackhole", "good")) { e, _ ->
+            if (e == "blackhole") {
+                java.net.DatagramSocket().use { s ->
+                    s.send(java.net.DatagramPacket(ByteArray(148), 148, hole.localSocketAddress))   // a WireGuard-sized handshake
+                    s.soTimeout = 0                                                               // wait for a reply forever
+                    s.receive(java.net.DatagramPacket(ByteArray(64), 64))
+                }
+                true
+            } else { secondStartedAt = System.currentTimeMillis() - t0; true }
+        }
+        hole.close()
+        assertEquals("good", out.winner)
+        assertEquals(listOf("blackhole"), hung)
+        assertTrue("next endpoint started after $secondStartedAt ms", secondStartedAt in 1..12_000)
+    }
+
+    /** Every endpoint blackholed: at most 12 s each, and the whole attempt is over within 60 s. */
+    @Test fun allBlackholedEndsWithin60s() {
+        val t0 = System.currentTimeMillis()
+        val starts = mutableListOf<Long>()
+        val out = EndpointRace<Int>(12_000, 60_000, graceMs = 0).run(generateSequence(0) { it + 1 }) { _, _ ->
+            synchronized(starts) { starts += System.currentTimeMillis() - t0 }
+            Thread.sleep(Long.MAX_VALUE); true
+        }
+        val took = System.currentTimeMillis() - t0
+        assertNull(out.winner)
+        assertTrue("took $took ms", took <= 60_500)
+        assertTrue(starts.zipWithNext().all { (a, b) -> b - a <= 12_500 })
+    }
+
     @Test fun obfuscationLevels() {
         assertNull(XrayConfig.obfsNoises("off"))
         assertEquals(2, XrayConfig.obfsNoises("engine")!!.length())
