@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Rule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -73,7 +74,8 @@ class ScreenshotTest {
         rule.onNodeWithText("Logs").assertExists()
     })
     @Test fun logsSheet() = shot("logs", Tab.Settings, Lang.EN, logs = true, check = {
-        listOf("Xray", "WARP", "Lantern", "App/VPN").forEach { rule.onNodeWithText(it).assertExists() }
+        // "Xray" also labels the bottom tab, so allow several matches.
+        listOf("Xray", "WARP", "Lantern", "App/VPN").forEach { assert(rule.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty()) { "missing log tab $it" } }
     }) {
         app.boltx.vpn.VpnBus.log("xray", "core started"); app.boltx.vpn.VpnBus.log("warp", "trying MASQUE")
     }
