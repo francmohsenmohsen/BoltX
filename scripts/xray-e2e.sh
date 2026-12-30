@@ -43,11 +43,12 @@ sleep 2
 
 BOLTX_E2E_DIR="$W" gradle --no-daemon -q :app:testDebugUnitTest --tests 'app.boltx.XrayE2eDump'
 fail=0
-for p in vless vmess json-auto json-single; do
+for p in vless vmess; do
   out=$("$W/harness" delay "$W/assets" "$W/$p-ping.json" https://www.gstatic.com/generate_204 2>&1 | tail -1)
   echo "delay test $p: $out"; [[ "$out" =~ ^delay\ [1-9][0-9]*\ \<nil\> ]] || fail=1
 done
-for f in vless-full vmess-full vmess-allopts socks-upstream vless-via-socks json-auto json-single; do
+# JSON profiles: the delay test runs the whole config (balancers, loopback fallback) and fetches generate_204 through it.
+for f in json-auto-test json-single-test json-chain-test vless-full vmess-full vmess-allopts socks-upstream vless-via-socks json-auto json-single json-chain; do
   "$W/harness" run "$W/assets" "$W/$f.json" > "$W/run-$f.log" 2>&1 & pid=$!
   sleep 2
   for try in 1 2 3; do  # json-auto: the balancer settles once its observatory has probed
@@ -58,6 +59,6 @@ for f in vless-full vmess-full vmess-allopts socks-upstream vless-via-socks json
   echo "$f: HTTPS $code; UDP DNS via tunnel: $dns"
   kill $pid; wait $pid 2>/dev/null || true
   [ "$code" = 204 ] || { fail=1; cat "$W/run-$f.log"; }
-  case "$f" in *full|*allopts|json-*) [[ "$dns" == answers* ]] || fail=1 ;; esac
+  case "$f" in *-test) ;; *full|*allopts|json-*) [[ "$dns" == answers* ]] || fail=1 ;; esac
 done
 [ $fail = 0 ] && echo "Xray end-to-end: all generated configs start in the Patt core and carry traffic" || { echo "Xray end-to-end FAILED"; exit 1; }

@@ -44,9 +44,10 @@ jobs:
           path: |
             app/libs
             app/src/main/jniLibs
+            .natives/geph5-host
           key: natives-v2-${{ hashFiles('scripts/fetch-natives.sh', 'native/**') }}
 
-      - name: Fetch / build native cores (Xray AAR, hev-socks5-tunnel, usque, Lantern)
+      - name: Fetch / build native cores (Xray AAR, hev-socks5-tunnel, usque, Lantern, Geph5)
         run: scripts/fetch-natives.sh
 
       # Saved right away so a later Kotlin failure does not force the slow Go builds again.
@@ -57,6 +58,7 @@ jobs:
           path: |
             app/libs
             app/src/main/jniLibs
+            .natives/geph5-host
           key: natives-v2-${{ hashFiles('scripts/fetch-natives.sh', 'native/**') }}
 
       - name: Release signing from secrets
@@ -79,10 +81,13 @@ jobs:
           fi
 
       - name: Unit tests (link parser, Xray config, X25519)
-        run: gradle --no-daemon :app:testDebugUnitTest --tests 'app.boltx.XrayLinkParserTest' --tests 'app.boltx.XrayConfigTest' --tests 'app.boltx.XrayJsonTest' --tests 'app.boltx.ScannerTest'
+        run: gradle --no-daemon :app:testDebugUnitTest --tests 'app.boltx.XrayLinkParserTest' --tests 'app.boltx.XrayConfigTest' --tests 'app.boltx.XrayJsonTest' --tests 'app.boltx.ScannerTest' --tests 'app.boltx.GephConfigTest'
 
       - name: Xray end-to-end (generated configs run in the shipped Patt core, real traffic through them)
         run: scripts/xray-e2e.sh
+
+      - name: Geph5 smoke test (generated config in the pinned geph5-client; crash = fail)
+        run: scripts/geph-smoke.sh
 
       - name: Assemble release
         run: gradle --no-daemon :app:assembleRelease
@@ -104,6 +109,7 @@ jobs:
           unzip -l dist/BoltX-${VERSION_NAME}-arm64-v8a.apk | grep 'lib/arm64-v8a/libhev-socks5-tunnel.so'
           unzip -l dist/BoltX-${VERSION_NAME}-arm64-v8a.apk | grep 'lib/arm64-v8a/libusque.so'
           unzip -l dist/BoltX-${VERSION_NAME}-arm64-v8a.apk | grep 'lib/arm64-v8a/libboltxlantern.so'
+          unzip -l dist/BoltX-${VERSION_NAME}-arm64-v8a.apk | grep 'lib/arm64-v8a/libgeph5.so'
 
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
 
@@ -114,7 +120,7 @@ jobs:
           name: BoltX ${{ env.VERSION_NAME }} (build ${{ github.run_number }})
           prerelease: true
           body: |
-            BoltX ${{ env.VERSION_NAME }} build ${{ github.run_number }} — JSON subscriptions (an array of full Xray configs, one profile each, with the provider's title, quota and expiry) and full-JSON config import by paste, QR or file: legacy vnext/servers are converted to the flat format of the Xray 26 core, keeping xhttp, TLS pins, balancers, loopback hops, observatory, routing and DNS. Settings → Logs is now always visible, with a separate log for Xray (plus its error log), WARP, Lantern and the app, each with copy and clear.
+            BoltX ${{ env.VERSION_NAME }} build ${{ github.run_number }} — Geph5 core (official open-source Geph client): a free Geph account is created automatically on first use with Geph's own sign-up, and the free exit servers load in Geph's settings with ping (Auto lets Geph pick). New Geph tab in Settings → Logs. Fix: delay test of JSON profiles with balancers / loopback hops (auto profiles) now runs the whole config and fetches generate_204 through it instead of failing with "read/write on closed pipe"; info-only entries (e.g. remaining quota) show "—".
             arm64-v8a: most modern phones. armeabi-v7a: older 32-bit phones. universal: any device.
           files: |
             dist/*.apk

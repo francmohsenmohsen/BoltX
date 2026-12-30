@@ -82,7 +82,7 @@ object XrayLinkParser {
     /** A full Xray JSON config (one profile) rather than a share link. */
     fun isJson(raw: String) = raw.trimStart().startsWith("{")
 
-    private val proxyProtocols = setOf("vless", "vmess", "trojan", "shadowsocks", "socks", "http", "wireguard", "hysteria")
+    val proxyProtocols = setOf("vless", "vmess", "trojan", "shadowsocks", "socks", "http", "wireguard", "hysteria")
 
     /** A full Xray config, or an array of them (a JSON subscription): one profile per config, named by "remarks". */
     fun parseJsonConfigs(text: String, subscription: String?): List<XrayServer> = try {

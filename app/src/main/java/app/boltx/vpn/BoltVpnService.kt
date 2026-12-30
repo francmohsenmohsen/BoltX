@@ -140,6 +140,7 @@ class BoltVpnService : VpnService() {
                         "xray" -> connectXray(c, step)
                         "warp" -> connectWarp(c)
                         "lantern" -> connectLantern(c)
+                        "geph" -> connectGeph(c)
                         else -> throw IllegalStateException("$core not attached")
                     }
                 }
@@ -351,6 +352,33 @@ class BoltVpnService : VpnService() {
         }
         detail("Xray → Lantern")
         return if (tryXray(XrayConfig.forSocksUpstream(c.lanternPort, c.tuning), c.timeoutMs, c)) Win("lantern") else null
+    }
+
+    // ---------------------------------------------------------------- Geph
+
+    private fun connectGeph(c: Ctx): Win? {
+        val geph = Geph(this)
+        if (!geph.available) throw IllegalStateException("Geph engine missing from this build")
+        val gj = c.plan.optJSONObject("geph") ?: JSONObject()
+        val port = if (c.tuning.socksPort == 10830) 10840 else 10830
+        val control = port + 1
+        // First use: Geph's own free sign-up, then the free exit list for the settings sheet.
+        geph.ensureAccount(control) { detail(it) }
+        if (!geph.hasExits) runCatching { geph.refreshExits(control) { detail(it) } }
+            .onFailure { VpnBus.log("geph", "exit list: ${it.message}") }
+        if (!alive(c.gen)) return null
+        val exit = gj.optString("exit")
+        detail("Geph" + if (exit.isNotBlank()) " · $exit" else "")
+        val proc = geph.start(port, control, exit) {}
+        synchronized(lock) { procs += proc }
+        // Geph picks a bridge and builds its session through the broker's fronting; give it as long as Lantern.
+        val ok = waitSocks(c, port, maxOf(c.timeoutMs, 120000), "geph") { !proc.alive }
+        if (!ok) {
+            if (!proc.alive) throw IllegalStateException("Geph exited: ${proc.lastLine}")
+            return null
+        }
+        detail("Xray → Geph")
+        return if (tryXray(XrayConfig.forSocksUpstream(port, c.tuning), c.timeoutMs, c)) Win("geph") else null
     }
 
     // ---------------------------------------------------------------- engine helpers

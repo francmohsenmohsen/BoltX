@@ -177,11 +177,21 @@ object CoreSettingsSchema {
         Field("resetLantern", FieldKind.Action, L("ساخت دوباره حساب رایگان", "Create a new free account")),
     )
 
+    // ------------------------------------------------------------------ Geph
+
+    private val geph = listOf(
+        Field("exit", FieldKind.Choice, L("سرور خروجی رایگان", "Free exit server"),
+            L("خودکار = جف بهترین سرور رایگان را انتخاب می‌کند؛ عدد پینگ مستقیم تا هر سرور است", "Auto = Geph picks the best free server; the number is the direct ping to each server"), "",
+            listOf(o("", "خودکار", "Auto"))),
+        Field("refreshServers", FieldKind.Action, L("به‌روزرسانی فهرست سرورها و پینگ", "Refresh server list and ping")),
+        Field("resetGeph", FieldKind.Action, L("ساخت دوباره حساب رایگان", "Create a new free account")),
+    )
+
     // ------------------------------------------------------------------ Auto
 
     private val autoOrder = listOf(
         Field("order", FieldKind.Order, L("ترتیب امتحان هسته‌ها", "Order of cores to try"),
-            L("نگه دارید و بکشید تا جابه‌جا شود", "Long-press and drag to reorder"), "xray\nwarp\nlantern"),
+            L("نگه دارید و بکشید تا جابه‌جا شود", "Long-press and drag to reorder"), "xray\nwarp\nlantern\ngeph"),
         Field("timeout", FieldKind.Number, L("مهلت هر تلاش", "Timeout per attempt"),
             L("بعد از این مدت هسته بعدی امتحان می‌شود", "After this the next core is tried"), "12", placeholder = "12", unit = "s"),
     )
@@ -198,6 +208,7 @@ object CoreSettingsSchema {
         "xray" -> xray.take(2) + warpFallback + xray.drop(2)
         "warp" -> warp
         "lantern" -> lantern
+        "geph" -> geph
         else -> emptyList()
     }
 

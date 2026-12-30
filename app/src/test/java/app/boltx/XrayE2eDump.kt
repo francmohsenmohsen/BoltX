@@ -29,10 +29,12 @@ class XrayE2eDump {
         w("vless-via-socks", XrayConfig.forLink(vless, base, Dialer.Socks(10870)))
         // JSON subscription: each element a full config, run as BoltX runs it (flat settings, BoltX's own inbound).
         val json = app.boltx.data.XrayLinkParser.parseAny(File(out, "json-sub.txt").readText(), "sub")
-        check(json.size == 2) { "JSON subscription fixture: expected 2 profiles, got ${json.size}" }
-        listOf("json-auto", "json-single").zip(json).forEach { (n, s) ->
+        check(json.size == 4) { "JSON subscription fixture: expected 4 profiles, got ${json.size}" }
+        check(!XrayConfig.hasUsableProxy(json[3].raw)) { "info entry must not be delay-tested" }
+        listOf("json-auto", "json-single", "json-chain").zip(json.take(3)).forEach { (n, s) ->
             w(n, XrayConfig.forLink(s.raw, base))
-            w("$n-ping", XrayConfig.forPing(s.raw, base)!!)
+            // What the app's delay test runs for a JSON profile: the whole config on a SOCKS port.
+            w("$n-test", XrayConfig.forJsonTest(s.raw, base.copy(bypassIran = false), 10808))
         }
     }
 }

@@ -264,6 +264,28 @@ object XrayConfig {
         return cfg.toString()
     }
 
+    /**
+     * Delay test of a full JSON config as it really runs: the whole converted config (balancers, loopback hops,
+     * observatory, routing) with BoltX's SOCKS inbound on [port]; the caller fetches generate_204 through it.
+     * The one-outbound form (measureOutboundDelay) breaks configs whose proxy is reached through loopback hops.
+     */
+    fun forJsonTest(raw: String, t: XrayTuning, port: Int): String =
+        forJson(raw, t.copy(socksPort = port, httpPort = 0, allowLan = false, logFile = null, logLevel = "warning"))
+
+    /** False for entries with no real server (subscription info lines such as remaining quota point at 127.0.0.1). */
+    fun hasUsableProxy(raw: String): Boolean = runCatching {
+        val outs = JSONObject(raw).optJSONArray("outbounds") ?: return false
+        (0 until outs.length()).mapNotNull { outs.optJSONObject(it) }.any { o ->
+            if (o.optString("protocol") !in XrayLinkParser.proxyProtocols) return@any false
+            val st = o.optJSONObject("settings") ?: return@any false
+            val ep = (st.optJSONArray("vnext") ?: st.optJSONArray("servers"))?.optJSONObject(0) ?: st
+            val host = ep.optString("address").ifBlank {
+                st.optJSONArray("peers")?.optJSONObject(0)?.optString("endpoint")?.substringBeforeLast(':')?.trim('[', ']').orEmpty()
+            }
+            host.isNotBlank() && host != "0.0.0.0" && host != "::" && host != "::1" && host != "localhost" && !host.startsWith("127.")
+        }
+    }.getOrDefault(false)
+
     /** Delay-test config for a full JSON config: its first proxy outbound first (plus the rest for dialer chains), no inbounds/routing. */
     private fun jsonPing(raw: String, t: XrayTuning): String? {
         val cfg = JSONObject(forJson(raw, t))
@@ -277,6 +299,9 @@ object XrayConfig {
     /** Legacy nested outbound settings -> Xray 26's flat settings; "allowInsecure" -> certificate pin (as for links). */
     private fun flatten(o: JSONObject, t: XrayTuning) {
         o.remove("mux") // ignored by Xray 26; multiplexing lives in settings.multiplex
+        if (o.optString("protocol") == "blackhole") { // deprecated in Xray 26: freedom with a block rule, same tag
+            o.put("protocol", "freedom").put("settings", JSONObject().put("firewall", JSONArray().put(JSONObject().put("action", "block"))))
+        }
         val proto = o.optString("protocol")
         val st = o.optJSONObject("settings")
         if (st != null) {

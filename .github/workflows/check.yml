@@ -43,9 +43,10 @@ jobs:
           path: |
             app/libs
             app/src/main/jniLibs
+            .natives/geph5-host
           key: natives-v2-${{ hashFiles('scripts/fetch-natives.sh', 'native/**') }}
 
-      - name: Fetch / build native cores (Xray AAR, hev-socks5-tunnel, usque, Lantern)
+      - name: Fetch / build native cores (Xray AAR, hev-socks5-tunnel, usque, Lantern, Geph5)
         run: scripts/fetch-natives.sh
 
       # Saved right away so a later Kotlin failure does not force the slow Go builds again.
@@ -56,6 +57,7 @@ jobs:
           path: |
             app/libs
             app/src/main/jniLibs
+            .natives/geph5-host
           key: natives-v2-${{ hashFiles('scripts/fetch-natives.sh', 'native/**') }}
 
       - name: Release signing from secrets
@@ -78,10 +80,13 @@ jobs:
           fi
 
       - name: Unit tests (link parser, Xray config, X25519)
-        run: gradle --no-daemon :app:testDebugUnitTest --tests 'app.boltx.XrayLinkParserTest' --tests 'app.boltx.XrayConfigTest' --tests 'app.boltx.XrayJsonTest' --tests 'app.boltx.ScannerTest'
+        run: gradle --no-daemon :app:testDebugUnitTest --tests 'app.boltx.XrayLinkParserTest' --tests 'app.boltx.XrayConfigTest' --tests 'app.boltx.XrayJsonTest' --tests 'app.boltx.ScannerTest' --tests 'app.boltx.GephConfigTest'
 
       - name: Xray end-to-end (generated configs run in the shipped Patt core, real traffic through them)
         run: scripts/xray-e2e.sh
+
+      - name: Geph5 smoke test (generated config in the pinned geph5-client; crash = fail)
+        run: scripts/geph-smoke.sh
 
       - name: Assemble release
         run: gradle --no-daemon :app:assembleRelease
