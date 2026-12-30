@@ -69,6 +69,57 @@ object Palettes {
         glassTop = Color(0xFF151515), glassBottom = Color(0xFF151515),
         danger = Color(0xFFFF6B6B), dark = true,
     )
+    /** «۸ بیتی»: a night city in a few flat colours. */
+    val Pixel = Palette(
+        bg = Color(0xFF12123A), bg2 = Color(0xFF1C1C4E),
+        accent = Color(0xFFFFE14D), accentSoft = Color(0xFFFFF0A0), accentDeep = Color(0xFFE0B400), onAccent = Color(0xFF12123A),
+        text = Color(0xFFF4F1E1), muted = Color(0xFF9C9CCB), faint = Color(0xFF5B5B93),
+        glass = Color(0x1FFFFFFF), glassStrong = Color(0x2EFFFFFF), stroke = Color(0x40FFFFFF),
+        glassTop = Color(0xFF22225A), glassBottom = Color(0xFF22225A),
+        danger = Color(0xFFFF5A6E), dark = true,
+    )
+    /** «اسکی»: phosphor on black. */
+    val AsciiGreen = Palette(
+        bg = Color(0xFF000000), bg2 = Color(0xFF041004),
+        accent = Color(0xFF39FF6A), accentSoft = Color(0xFF9DFFB4), accentDeep = Color(0xFF1FA845), onAccent = Color(0xFF000000),
+        text = Color(0xFF7CFF9A), muted = Color(0xFF3FAF5C), faint = Color(0xFF1F6A33),
+        glass = Color(0x1239FF6A), glassStrong = Color(0x2239FF6A), stroke = Color(0x5539FF6A),
+        glassTop = Color(0xFF031203), glassBottom = Color(0xFF031203),
+        danger = Color(0xFFFF5050), dark = true,
+    )
+    val AsciiAmber = AsciiGreen.copy(
+        accent = Color(0xFFFFB000), accentSoft = Color(0xFFFFD480), accentDeep = Color(0xFFB37B00),
+        text = Color(0xFFFFC23D), muted = Color(0xFFB38627), faint = Color(0xFF6B5017), bg2 = Color(0xFF100B02),
+        glass = Color(0x12FFB000), glassStrong = Color(0x22FFB000), stroke = Color(0x55FFB000),
+        glassTop = Color(0xFF120D03), glassBottom = Color(0xFF120D03),
+    )
+    /** «ایکس‌پی»: a beige window on a blue desktop. */
+    val Xp = Palette(
+        bg = Color(0xFFECE9D8), bg2 = Color(0xFFF7F5EC),
+        accent = Color(0xFF245EDB), accentSoft = Color(0xFF6E9BF0), accentDeep = Color(0xFF0A3CA8), onAccent = Color(0xFFFFFFFF),
+        text = Color(0xFF111111), muted = Color(0xFF555555), faint = Color(0xFF9A9A90),
+        glass = Color(0x10000000), glassStrong = Color(0x1C000000), stroke = Color(0x40000000),
+        glassTop = Color(0xFFFFFFFF), glassBottom = Color(0xFFF1EFE2),
+        danger = Color(0xFFCC2A2A), dark = false,
+    )
+
+    /** Noir with its «رنگ اصلی» and «پس‌زمینه»; the defaults give [NoirLight] / [NoirDark] unchanged. */
+    fun noir(dark: Boolean, accent: app.boltx.data.NoirAccent, bg: app.boltx.data.NoirBg, dynamic: Color?): Palette {
+        var p = if (dark) NoirDark else NoirLight
+        p = when (bg) {
+            app.boltx.data.NoirBg.White -> p
+            app.boltx.data.NoirBg.Paper -> if (dark) p.copy(bg = Color(0xFF14110C), bg2 = Color(0xFF221D15), glassTop = Color(0xFF221D15), glassBottom = Color(0xFF221D15))
+                else p.copy(bg = Color(0xFFF7F2E7), bg2 = Color(0xFFEDE6D6), glassTop = Color(0xFFEDE6D6), glassBottom = Color(0xFFEDE6D6))
+            app.boltx.data.NoirBg.Mist -> if (dark) p.copy(bg = Color(0xFF0C1014), bg2 = Color(0xFF181E25), glassTop = Color(0xFF181E25), glassBottom = Color(0xFF181E25))
+                else p.copy(bg = Color(0xFFEEF1F5), bg2 = Color(0xFFE1E6EC), glassTop = Color(0xFFE1E6EC), glassBottom = Color(0xFFE1E6EC))
+        }
+        val a = when (accent) {
+            app.boltx.data.NoirAccent.Ink -> return p
+            app.boltx.data.NoirAccent.Rainbow -> dynamic ?: return p
+            else -> Color(accent.argb)
+        }
+        return p.copy(accent = a, accentSoft = a.copy(alpha = 0.8f), accentDeep = a, onAccent = Color.White)
+    }
 }
 
 /** The live appearance. Changes persist through [store] and apply app-wide immediately. */
@@ -77,6 +128,8 @@ object Look {
     /** Set from the device's night mode (MainActivity / BoltXTheme). */
     var systemDark by mutableStateOf(true)
     var store: AppearanceStore? = null
+    /** Noir «رنگین‌کمان/پویا»: the exit flag's colour while connected, else a slowly turning hue (set by BoltXApp). */
+    var dynamicAccent by mutableStateOf<Color?>(null)
 
     fun update(f: (Appearance) -> Appearance) {
         val next = f(a)
@@ -88,16 +141,23 @@ object Look {
     fun noir(f: (NoirPrefs) -> NoirPrefs) = update { it.copy(noir = f(it.noir)) }
 
     val isNoir: Boolean get() = a.design == Design.Noir
+    /** Noir and the designs that share its layout (pill dock, their own Home): 8-bit, ASCII, XP. */
+    val isNoirFamily: Boolean get() = a.design != Design.BoltX
     val n: NoirPrefs get() = a.noir
-    val dark: Boolean get() = when (a.theme) { ThemeMode.Dark -> true; ThemeMode.Light -> false; ThemeMode.System -> systemDark }
+    val dark: Boolean get() = when (a.design) {
+        Design.Pixel, Design.Ascii -> true
+        Design.Xp -> false
+        else -> when (a.theme) { ThemeMode.Dark -> true; ThemeMode.Light -> false; ThemeMode.System -> systemDark }
+    }
     val reduceMotion: Boolean get() = a.reduceMotion
 
     val palette: Palette
-        get() = when {
-            isNoir && dark -> Palettes.NoirDark
-            isNoir -> Palettes.NoirLight
-            dark -> Palettes.BoltXDark
-            else -> Palettes.BoltXLight
+        get() = when (a.design) {
+            Design.Noir -> Palettes.noir(dark, a.noir.accent, a.noir.background, dynamicAccent)
+            Design.Pixel -> Palettes.Pixel
+            Design.Ascii -> if (a.ascii.phosphor == app.boltx.data.Phosphor.Amber) Palettes.AsciiAmber else Palettes.AsciiGreen
+            Design.Xp -> Palettes.Xp
+            Design.BoltX -> if (dark) Palettes.BoltXDark else Palettes.BoltXLight
         }
 
     /** Milliseconds adjusted by «سرعت انیمیشن». */

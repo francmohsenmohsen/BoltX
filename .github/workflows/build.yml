@@ -46,7 +46,8 @@ jobs:
             app/src/main/jniLibs
             .natives/geph5-host
             .natives/foxx-host
-          key: natives-v2-${{ hashFiles('scripts/fetch-natives.sh', 'native/**') }}
+            .natives/aether-host
+          key: natives-v3-${{ hashFiles('scripts/fetch-natives.sh', 'native/**') }}
 
       - name: Fetch / build native cores (Xray AAR, hev-socks5-tunnel, usque, Lantern, Geph5, Foxx)
         run: scripts/fetch-natives.sh
@@ -61,7 +62,8 @@ jobs:
             app/src/main/jniLibs
             .natives/geph5-host
             .natives/foxx-host
-          key: natives-v2-${{ hashFiles('scripts/fetch-natives.sh', 'native/**') }}
+            .natives/aether-host
+          key: natives-v3-${{ hashFiles('scripts/fetch-natives.sh', 'native/**') }}
 
       - name: Release signing from secrets
         env:
@@ -127,7 +129,7 @@ jobs:
           name: BoltX ${{ env.VERSION_NAME }} (build ${{ github.run_number }})
           prerelease: true
           body: |
-            BoltX ${{ env.VERSION_NAME }} build ${{ github.run_number }} — New «رابط کاربری» settings (theme, scale, reduce motion, page animations) and the monochrome «نوآر» design; Noir's home shows the same real data as BoltX's (connected core incl. Smart winner, ping, exit country/IP, server, duration, bytes) and takes the exit flag's colours when connected; Noir quick-connect obeys strict core selection. Foxx: BoltX's own screens — «ورود به حساب Firefox» on Mozilla's real page (you answer any code/CAPTCHA; nothing is solved automatically), accounts (active badge, quota/«حجم نامحدود», priority, on/off, remove), server list with ping + Auto, sign-in route (direct/relay), transport, fragment, ECH, relay URL, IP version, DNS/DoH, Iran routing, and the Foxx core's own WARP (MASQUE via Aether: mode, SNI, endpoint, HTTP/2-3, obfuscation, scan, fingerprint, fragment, IP, MTU, «تست WARP»); a sign-in button on Home when Foxx has no account; HTTP 406 on Mozilla's auth/API now also fails over to your relay. Lantern: «کشور» from Lantern's own server list, «اگر کشور انتخابی وصل نشد» (از من بپرس / کشور دیگر خودکار), «حجم رایگان» from Lantern's data-cap report. WARP: only Cloudflare's WARP ports are scanned (no 8854), every endpoint result is logged (handshake, bytes), a try that hangs is abandoned so the 12 s / 60 s limits always hold. Strict core selection, Geph «گپ» and everything from build.12 kept.
+            BoltX ${{ env.VERSION_NAME }} build ${{ github.run_number }} — Cores never share a local port: every core and engine has its own fixed range (Xray 10808, Foxx SOCKS 10850-52 / its WARP engines 10853-55 / dashboard 10856-58, WARP-MASQUE 10860-64, Lantern 10870-74, Geph 10880-85, «اتر» 10890-94), checked free before start (next free port of the same range otherwise). Connect, disconnect and core switch stop every earlier core process (and engines they left behind) within 3 s before the chosen one starts; one start per connect (duplicate requests ignored). «Connected» only when the chosen core's process is alive after a real request through its own port; a core that exits or cannot bind shows its error; probing starts only after the core's listener is up and logs real elapsed time. Foxx: «پورت‌های غیر از وب از WARP» (default on) sends ports Mozilla's proxy refuses (853 Private DNS, 5222 WhatsApp/XMPP, 8883 MQTT, …) through the Foxx core's own WARP. New core «اتر» (Aether, AGPL-3.0): MASQUE / gool / MASQUE-in-MASQUE / WireGuard with its own settings. Noir: exit-flag colours now work for every country (Belgium was missing) with any core; new hero styles «پرچم» (dot-matrix flag) and «کره», «رنگ اصلی», «پس‌زمینه», «درخشش», dock hide-on-scroll and status indicator. New app designs «۸ بیتی», «اسکی», «ایکس‌پی» with their own settings.
             arm64-v8a: most modern phones. armeabi-v7a: older 32-bit phones. universal: any device.
           files: |
             dist/*.apk

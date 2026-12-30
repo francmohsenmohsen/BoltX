@@ -103,4 +103,22 @@ else
   install -D -m 0755 "$T/aether" app/src/main/jniLibs/arm64-v8a/libaether.so
   rm -rf "$T"
 fi
+# The same release's Linux build of Aether for the host smoke tests (BoltX's «اتر» core command lines, and the
+# Foxx core's side WARP). Pinned by the release's SHA256SUMS.txt.
+case "$(uname -m)" in
+  aarch64|arm64) AH_ASSET=aether-linux-arm64.tar.gz; AH_SHA=c1694ebb41d4aca473a3a3679ca8706447372f198cec3604c0aaf620954d7de8 ;;
+  *) AH_ASSET=aether-linux-x86_64.tar.gz; AH_SHA=51df66f794f33f46b5e48b4938957e5cafd2b773f1c446c7147f2d0a7dcfa12b ;;
+esac
+if [ -x .natives/aether-host/aether ]; then
+  echo "aether host already fetched"
+else
+  T="$(mktemp -d)"
+  if curl -fsSL --retry 3 -o "$T/h.tgz" "https://github.com/arman-org/Aether/releases/download/arman-v2.4.0-1/$AH_ASSET" &&
+     echo "$AH_SHA  $T/h.tgz" | sha256sum -c -; then
+    mkdir -p .natives/aether-host && tar -xzf "$T/h.tgz" -C "$T" aether && install -m 0755 "$T/aether" .natives/aether-host/aether
+  else
+    echo "aether host build: download or checksum failed" >&2; exit 1
+  fi
+  rm -rf "$T"
+fi
 ls -la app/src/main/jniLibs/*

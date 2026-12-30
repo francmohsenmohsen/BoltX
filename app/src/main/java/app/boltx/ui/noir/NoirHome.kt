@@ -54,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -199,6 +200,45 @@ fun Hero(conn: ConnState, style: NoirHero, time: Float, flash: Float, modifier: 
             else drawCircle(Brush.sweepGradient(cs + cs.first(), c), radius, c, alpha = alpha.coerceIn(0f, 1f), style = Stroke(width))
         }
         when (style) {
+            NoirHero.Flag -> {
+                // Dot-matrix flag: a round grid of dots; monochrome (a soft wave) until connected, then the exit flag's
+                // stripes in its own colours.
+                val cols = 15
+                val step = size.minDimension / cols
+                val dot = step * 0.36f
+                for (row in 0 until cols) for (col in 0 until cols) {
+                    val p = Offset(c.x + (col - cols / 2) * step, c.y + (row - cols / 2) * step)
+                    val d = (p - c).getDistance() / r
+                    if (d > 0.98f) continue
+                    val wave = 0.5f + 0.5f * sin(time * (0.8f + 1.6f * energy) - d * 6f + col * 0.3f)
+                    val base = (0.18f + 0.55f * wave * (0.35f + 0.65f * energy)) * (1f - d * 0.45f)
+                    val col0 = if (cs != null) {
+                        val f = if (tint?.vertical == true) col / cols.toFloat() else row / cols.toFloat()
+                        cs[(f * cs.size).toInt().coerceIn(0, cs.size - 1)]
+                    } else ink
+                    drawCircle(col0.copy(alpha = (base + 0.35f * t).coerceIn(0.08f, 1f)), dot * (0.75f + 0.35f * wave), p)
+                }
+            }
+            NoirHero.Globe -> {
+                // A turning wire globe: parallels, meridians that move with time, dots on the front face.
+                val rr = r * 0.86f
+                val spin = time * (0.15f + 0.45f * energy)
+                drawCircle((vivid?.first() ?: ink).copy(alpha = 0.05f + 0.06f * t), rr, c)
+                ring(rr, 0.3f + 0.4f * energy + 0.2f * t, 1.4.dp.toPx())
+                for (k in 1 until 6) {
+                    val lat = -kotlin.math.PI.toFloat() / 2 + k * kotlin.math.PI.toFloat() / 6
+                    val y = c.y + rr * sin(lat); val w = rr * kotlin.math.cos(lat)
+                    val col = cs?.get(k % cs.size) ?: ink
+                    drawOval(col.copy(alpha = 0.22f + 0.25f * energy), Offset(c.x - w, y - w * 0.08f), androidx.compose.ui.geometry.Size(w * 2, w * 0.16f), style = Stroke(1.dp.toPx()))
+                }
+                for (k in 0 until 8) {
+                    val ph = (spin + k * kotlin.math.PI.toFloat() / 8) % kotlin.math.PI.toFloat()
+                    val w = rr * kotlin.math.abs(kotlin.math.cos(ph))
+                    val col = cs?.get(k % cs.size) ?: ink
+                    drawOval(col.copy(alpha = 0.18f + 0.3f * energy), Offset(c.x - w, c.y - rr), androidx.compose.ui.geometry.Size(w * 2, rr * 2), style = Stroke(1.dp.toPx()))
+                }
+                drawCircle(accent, r * 0.06f, c)
+            }
             NoirHero.Simple -> {
                 drawCircle((vivid?.first() ?: ink).copy(alpha = 0.06f + 0.04f * t), r * 0.92f, c)
                 ring(r * 0.92f, 0.18f + 0.5f * energy + 0.3f * t, (1.2f + 2.4f * t).dp.toPx())
@@ -260,7 +300,9 @@ fun PillConnect(conn: ConnState, modifier: Modifier = Modifier, onToggle: () -> 
     val on = conn == ConnState.Connected
     val fg = if (on) BX.Text else BX.OnAccent
     Box(
-        modifier.fillMaxWidth().height(60.dp).pressable(onToggle).clip(CircleShape).background(if (on) BX.GlassStrong else BX.Turquoise),
+        modifier.fillMaxWidth().height(60.dp).pressable(onToggle)
+            .then(if (Look.isNoir && Look.n.glow) Modifier.shadow(16.dp, CircleShape, clip = false, ambientColor = BX.Turquoise, spotColor = BX.Turquoise) else Modifier)
+            .clip(CircleShape).background(if (on) BX.GlassStrong else BX.Turquoise),
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

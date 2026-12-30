@@ -13,12 +13,14 @@ object Plan {
         if (lanternShipped) add("lantern")
         if (gephShipped) add("geph")
         if (foxxShipped) add("mozilla")
+        if (aetherShipped) add("aether")
     }
 
     /** Set at startup from the native library dir (the Lantern core is optional in the build). */
     @Volatile var lanternShipped: Boolean = false
     @Volatile var gephShipped: Boolean = false
     @Volatile var foxxShipped: Boolean = false
+    @Volatile var aetherShipped: Boolean = false
 
     sealed interface Result {
         data class Ok(val json: String) : Result
@@ -82,6 +84,7 @@ object Plan {
         if ("lantern" in use) { plan.put("lantern", JSONObject(values(state, "lantern") + state.lanternOnce)); state.lanternOnce = emptyMap() }
         if ("geph" in use) plan.put("geph", JSONObject(values(state, "geph")))
         if ("mozilla" in use) plan.put("foxx", JSONObject(values(state, "mozilla")))
+        if ("aether" in use) plan.put("aether", JSONObject(values(state, "aether")))
         return Result.Ok(plan.toString())
     }
 }

@@ -83,10 +83,14 @@ private fun hasPersian(s: String): Boolean = s.any { it in '\u0600'..'\u06FF' ||
 
 /** Latin face of the active design: Inter for BoltX; Noir's «فونت» choice otherwise. */
 val latinFont: FontFamily
-    get() = if (!Look.isNoir) Inter else when (Look.n.font) {
-        app.boltx.data.NoirFont.Archivo -> Archivo
-        app.boltx.data.NoirFont.Wide -> ArchivoWide
-        app.boltx.data.NoirFont.System -> FontFamily.Default
+    get() = when (Look.a.design) {
+        app.boltx.data.Design.BoltX, app.boltx.data.Design.Xp -> Inter
+        app.boltx.data.Design.Pixel, app.boltx.data.Design.Ascii -> FontFamily.Monospace
+        app.boltx.data.Design.Noir -> when (Look.n.font) {
+            app.boltx.data.NoirFont.Archivo -> Archivo
+            app.boltx.data.NoirFont.Wide -> ArchivoWide
+            app.boltx.data.NoirFont.System -> FontFamily.Default
+        }
     }
 
 /** Vazirmatn for Persian text, the design's Latin face for Latin text and numbers. */

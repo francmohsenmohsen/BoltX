@@ -19,7 +19,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** Flag colours for the hero plus how far to blend them in (0 = monochrome ink). */
-class HeroTint(val colors: List<Color>, val amount: Float) {
+class HeroTint(val colors: List<Color>, val amount: Float, /** Stripes run top to bottom (Belgium, France, Italy…). */ val vertical: Boolean = false) {
     /** The most saturated colour: the hero's centre dot and glow core. */
     val accent: Color get() = colors.maxBy(::saturation)
     /** Colours ordered most saturated first, for radial gradients. */
@@ -44,5 +44,7 @@ fun rememberHeroTint(code: String?, active: Boolean): HeroTint? {
     val amount by animateFloatAsState(if (target != null) 1f else 0f, if (Look.reduceMotion) snap() else tween(Look.ms(900)), label = "flagTint")
     SideEffect { if (target != null) last.value = target }
     val cs = target ?: last.value
-    return if (cs == null || amount <= 0f) null else HeroTint(cs, amount)
+    val lastCode = remember { mutableStateOf<String?>(null) }
+    SideEffect { if (target != null) lastCode.value = code }
+    return if (cs == null || amount <= 0f) null else HeroTint(cs, amount, FlagColors.vertical(if (target != null) code else lastCode.value))
 }

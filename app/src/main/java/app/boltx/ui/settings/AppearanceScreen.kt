@@ -122,11 +122,14 @@ fun AppearanceScreen(state: AppState, onBack: () -> Unit) {
         DesignGallery(a.design)
 
         Card {
-            Title(tr("سیاه یا سفید", "Dark or light"))
-            Seg(listOf(tr("سیاه", "Dark") to ThemeMode.Dark, tr("سفید", "Light") to ThemeMode.Light, tr("سیستم", "System") to ThemeMode.System), a.theme) { m ->
-                Look.update { it.copy(theme = m) }
+            // Noir has its own «سیاه یا سفید» with a preview under «رنگ»; 8-bit, ASCII and XP have fixed colours.
+            if (a.design == Design.BoltX) {
+                Title(tr("سیاه یا سفید", "Dark or light"))
+                Seg(listOf(tr("سیاه", "Dark") to ThemeMode.Dark, tr("سفید", "Light") to ThemeMode.Light, tr("سیستم", "System") to ThemeMode.System), a.theme) { m ->
+                    Look.update { it.copy(theme = m) }
+                }
+                Divider()
             }
-            Divider()
             Title(tr("زبان", "Language"))
             Seg(listOf("فارسی" to Lang.FA, "English" to Lang.EN), state.lang) { state.setLanguage(it) }
         }
@@ -144,6 +147,9 @@ fun AppearanceScreen(state: AppState, onBack: () -> Unit) {
         when (a.design) {
             Design.BoltX -> BoltXSettings(state)
             Design.Noir -> NoirSettings()
+            Design.Pixel -> PixelSettings()
+            Design.Ascii -> AsciiSettings()
+            Design.Xp -> XpSettings()
         }
         Spacer(Modifier.height(16.dp))
     }
@@ -245,6 +251,9 @@ private fun DesignGallery(current: Design) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DesignCard(tr("بولت‌ایکس", "BoltX"), current == Design.BoltX, { Look.update { it.copy(design = Design.BoltX) } }) { BoltXThumb() }
             DesignCard(tr("نوآر", "Noir"), current == Design.Noir, { Look.update { it.copy(design = Design.Noir) } }) { NoirThumb() }
+            DesignCard(tr("۸ بیتی", "8-bit"), current == Design.Pixel, { Look.update { it.copy(design = Design.Pixel) } }) { PixelThumb() }
+            DesignCard(tr("اسکی", "ASCII"), current == Design.Ascii, { Look.update { it.copy(design = Design.Ascii) } }) { AsciiThumb() }
+            DesignCard(tr("ایکس‌پی", "XP"), current == Design.Xp, { Look.update { it.copy(design = Design.Xp) } }) { XpThumb() }
         }
         Divider()
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -252,7 +261,7 @@ private fun DesignGallery(current: Design) {
             Spacer(Modifier.width(6.dp))
             Icon(Icons.Rounded.Info, null, tint = BX.Faint, modifier = Modifier.size(16.dp))
         }
-        Caption(tr("هر طراحی تنظیمات خودش را دارد. فقط تنظیمات طراحِ فعال اینجا نشان داده می‌شود.", "Each design has its own settings. Only the active design's settings are shown here."))
+        Caption(tr("هر طراحی تنظیمات خودش را دارد. فقط تنظیمات طراحیِ فعال اینجا نشان داده می‌شود.", "Each design has its own settings. Only the active design's settings are shown here."))
     }
 }
 
@@ -298,6 +307,144 @@ private fun NoirThumb() {
         drawCircle(Color.Black, w * 0.03f, Offset(w * 0.3f, h * 0.88f))
         for (i in 1..3) drawCircle(Color(0xFFBBBBBB), w * 0.022f, Offset(w * (0.3f + i * 0.13f), h * 0.88f))
     }
+}
+
+/** «۸ بیتی» miniature: night sky, a brick tower with a flag, a yellow pixel button. */
+@Composable
+private fun PixelThumb() {
+    val p = Palettes.Pixel
+    Canvas(Modifier.fillMaxSize().background(p.bg)) {
+        val w = size.width; val h = size.height; val u = w / 24f
+        fun cell(x: Int, y: Int, c: Color, cw: Int = 1, ch: Int = 1) = drawRect(c, Offset(x * u, y * u), Size(cw * u, ch * u))
+        for (i in 0 until 9) cell((i * 7) % 24, (i * 5) % 14, Color(0xFFF4F1E1))
+        for (y in 12 until 26) for (x in 3 until 8) cell(x, y, if ((x + y / 2) % 2 == 0) Color(0xFFB24A2E) else Color(0xFF8E3820))
+        cell(5, 5, Color(0xFFD9D9D9), 1, 7)
+        cell(6, 5, Color(0xFFAE1C28), 5, 1); cell(6, 6, Color.White, 5, 1); cell(6, 7, Color(0xFF21468B), 5, 1)
+        for (b in 0 until 3) { cell(11 + b * 4, 26 - 6 - b * 2, Color(0xFF0E0E30), 3, 6 + b * 2); cell(12 + b * 4, 22 - b * 2, Color(0xFFFFE14D)) }
+        cell(0, 26, Color(0xFF3FA34D), 24, 1); cell(0, 27, Color(0xFF5A3A22), 24, 3)
+        drawRect(p.accent, Offset(w * 0.1f, h * 0.66f), Size(w * 0.8f, h * 0.08f))
+        drawRect(p.bg2, Offset(w * 0.1f, h * 0.78f), Size(w * 0.8f, h * 0.07f))
+        drawRect(p.bg2, Offset(w * 0.1f, h * 0.88f), Size(w * 0.8f, h * 0.07f))
+    }
+}
+
+/** «اسکی» miniature: a dotted globe and green bars on black. */
+@Composable
+private fun AsciiThumb() {
+    val p = Palettes.AsciiGreen
+    Canvas(Modifier.fillMaxSize().background(Color.Black)) {
+        val w = size.width; val h = size.height
+        val cx = w / 2; val cy = h * 0.3f; val r = w * 0.36f
+        var y = -r
+        while (y <= r) {
+            var x = -r
+            while (x <= r) {
+                if (x * x + y * y <= r * r) {
+                    val land = kotlin.math.sin(x / r * 4f) * kotlin.math.cos(y / r * 3f) > 0.2f
+                    drawCircle(p.accent.copy(alpha = if (land) 0.9f else 0.25f), w * 0.012f, Offset(cx + x, cy + y))
+                }
+                x += w * 0.04f
+            }
+            y += w * 0.045f
+        }
+        drawRect(p.accent, Offset(w * 0.1f, h * 0.64f), Size(w * 0.8f, h * 0.08f))
+        drawRect(p.faint, Offset(w * 0.1f, h * 0.76f), Size(w * 0.8f, h * 0.05f), style = Stroke(1f))
+        drawRect(p.accent, Offset(w * 0.1f, h * 0.86f), Size(w * 0.3f, h * 0.05f))
+        drawRect(p.faint, Offset(w * 0.1f, h * 0.86f), Size(w * 0.8f, h * 0.05f), style = Stroke(1f))
+    }
+}
+
+/** «ایکس‌پی» miniature: a blue-titled window on a green hill. */
+@Composable
+private fun XpThumb() {
+    Canvas(Modifier.fillMaxSize()) {
+        val w = size.width; val h = size.height
+        drawRect(Brush.verticalGradient(listOf(Color(0xFF2E6FD8), Color(0xFFBFDDFB))))
+        drawOval(Color(0xFF4CAF3A), Offset(-w * 0.3f, h * 0.62f), Size(w * 1.6f, h * 0.8f))
+        drawRect(Color(0xFFECE9D8), Offset(w * 0.08f, h * 0.2f), Size(w * 0.84f, h * 0.5f))
+        drawRect(Brush.verticalGradient(listOf(Color(0xFF0A246A), Color(0xFF3A80F3))), Offset(w * 0.08f, h * 0.2f), Size(w * 0.84f, h * 0.07f))
+        drawRect(Color(0xFFD9542B), Offset(w * 0.8f, h * 0.215f), Size(w * 0.08f, h * 0.04f))
+        drawRect(Color.White, Offset(w * 0.14f, h * 0.36f), Size(w * 0.72f, h * 0.06f))
+        for (i in 0 until 7) drawRect(Color(0xFF2FB52F), Offset(w * (0.155f + i * 0.08f), h * 0.37f), Size(w * 0.06f, h * 0.04f))
+        drawRect(Color.White, Offset(w * 0.3f, h * 0.52f), Size(w * 0.4f, h * 0.08f))
+        drawRect(Color(0xFF003C74), Offset(w * 0.3f, h * 0.52f), Size(w * 0.4f, h * 0.08f), style = Stroke(1.5f))
+        drawRect(Color(0xFF245EDB), Offset(0f, h * 0.92f), Size(w, h * 0.08f))
+    }
+}
+
+// ------------------------------------------------------------------ the retro designs' own settings
+
+@Composable
+private fun PixelSettings() {
+    val p = Look.a.pixel
+    Label(tr("تنظیمات ۸ بیتی", "8-bit settings"))
+    Card {
+        ToggleRow(tr("پرچم روی برج", "Flag on the tower"), tr("پرچم کشور خروجی وقتی وصل هستی روی برج تکان می‌خورد", "The exit country's flag waves on the tower while connected"), p.towerFlag) { v ->
+            Look.update { it.copy(pixel = it.pixel.copy(towerFlag = v)) }
+        }
+        Divider()
+        ToggleRow(tr("چشمک ستاره‌ها", "Twinkling"), tr("ستاره‌ها و پنجره‌های شهر چشمک می‌زنند", "Stars and city windows twinkle"), p.twinkle) { v ->
+            Look.update { it.copy(pixel = it.pixel.copy(twinkle = v)) }
+        }
+        Divider()
+        ToggleRow(tr("رنگ پرچم هنگام اتصال", "Flag colours when connected"), tr("آسمان شهر رنگ پرچم کشور خروجی را می‌گیرد", "The city sky takes the exit flag's colours"), p.flagColors) { v ->
+            Look.update { it.copy(pixel = it.pixel.copy(flagColors = v)) }
+        }
+    }
+    ResetDesign(tr("بازنشانی ۸ بیتی", "Reset 8-bit")) { Look.update { it.copy(pixel = app.boltx.data.PixelPrefs()) } }
+}
+
+@Composable
+private fun AsciiSettings() {
+    val a = Look.a.ascii
+    Label(tr("تنظیمات اسکی", "ASCII settings"))
+    Card {
+        Title(tr("رنگ فسفر", "Phosphor"))
+        Seg(listOf(tr("سبز", "Green") to app.boltx.data.Phosphor.Green, tr("کهربایی", "Amber") to app.boltx.data.Phosphor.Amber), a.phosphor) { v ->
+            Look.update { it.copy(ascii = it.ascii.copy(phosphor = v)) }
+        }
+        Divider()
+        ToggleRow(tr("خط‌های اسکن", "Scan lines"), tr("خط‌های افقی مانیتور قدیمی روی صفحه", "An old monitor's lines over the screen"), a.scanlines) { v ->
+            Look.update { it.copy(ascii = it.ascii.copy(scanlines = v)) }
+        }
+        Divider()
+        ToggleRow(tr("کرهٔ چرخان", "Spinning globe"), tr("کرهٔ اسکی می‌چرخد؛ وصل که باشی تندتر", "The ASCII globe turns; faster while connected"), a.spin) { v ->
+            Look.update { it.copy(ascii = it.ascii.copy(spin = v)) }
+        }
+        Divider()
+        ToggleRow(tr("رنگ پرچم هنگام اتصال", "Flag colours when connected"), tr("خشکی‌های کره رنگ پرچم کشور خروجی را می‌گیرند", "The globe's land takes the exit flag's colours"), a.flagColors) { v ->
+            Look.update { it.copy(ascii = it.ascii.copy(flagColors = v)) }
+        }
+    }
+    ResetDesign(tr("بازنشانی اسکی", "Reset ASCII")) { Look.update { it.copy(ascii = app.boltx.data.AsciiPrefs()) } }
+}
+
+@Composable
+private fun XpSettings() {
+    val x = Look.a.xp
+    Label(tr("تنظیمات ایکس‌پی", "XP settings"))
+    Card {
+        ToggleRow(tr("تصویر زمینه", "Wallpaper"), tr("آسمان آبی و تپهٔ سبز پشت پنجره", "Blue sky and a green hill behind the window"), x.wallpaper) { v ->
+            Look.update { it.copy(xp = it.xp.copy(wallpaper = v)) }
+        }
+        Divider()
+        ToggleRow(tr("نوار پیشرفت متحرک", "Moving progress bar"), tr("بلوک‌های سبز هنگام اتصال حرکت می‌کنند", "Green blocks run while connecting"), x.marquee) { v ->
+            Look.update { it.copy(xp = it.xp.copy(marquee = v)) }
+        }
+        Divider()
+        ToggleRow(tr("رنگ پرچم هنگام اتصال", "Flag colours when connected"), tr("نوار عنوان و نوار پیشرفت رنگ پرچم کشور خروجی را می‌گیرند", "Title bar and progress bar take the exit flag's colours"), x.flagColors) { v ->
+            Look.update { it.copy(xp = it.xp.copy(flagColors = v)) }
+        }
+    }
+    ResetDesign(tr("بازنشانی ایکس‌پی", "Reset XP")) { Look.update { it.copy(xp = app.boltx.data.XpPrefs()) } }
+}
+
+@Composable
+private fun ResetDesign(label: String, onReset: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().padding(top = 8.dp).height(56.dp).clip(CircleShape).background(BX.GlassStrong).pressable(onReset),
+        contentAlignment = Alignment.Center,
+    ) { T(label, size = 16.sp, weight = FontWeight.Bold) }
 }
 
 // ------------------------------------------------------------------ global cards
@@ -427,7 +574,26 @@ private fun NoirSettings() {
     val n = Look.n
     val fa = LocalLang.current == Lang.FA
 
-    Label(tr("شکل", "Shape"), "01")
+    Label(tr("رنگ", "Colour"), "01")
+    Card {
+        Title(tr("سیاه یا سفید", "Dark or light"))
+        Seg(listOf(tr("مثل گوشی", "Like phone") to ThemeMode.System, tr("سیاه", "Dark") to ThemeMode.Dark, tr("سفید", "Light") to ThemeMode.Light), Look.a.theme) { m ->
+            Look.update { it.copy(theme = m) }
+        }
+        NoirColourPreview()
+        Divider()
+        Title(tr("رنگ اصلی", "Main colour"))
+        AccentSwatches(n.accent)
+        Divider()
+        Title(tr("پس‌زمینه", "Background"))
+        Seg(listOf(tr("سفید", "White") to app.boltx.data.NoirBg.White, tr("کاغذی", "Paper") to app.boltx.data.NoirBg.Paper, tr("مه", "Mist") to app.boltx.data.NoirBg.Mist), n.background) { v ->
+            Look.noir { it.copy(background = v) }
+        }
+        Divider()
+        ToggleRow(tr("درخشش", "Glow"), tr("هالهٔ نرم رنگ اصلی دور داک و دکمهٔ اتصال", "A soft glow of the main colour around the dock and the connect button"), n.glow) { v -> Look.noir { it.copy(glow = v) } }
+    }
+
+    Label(tr("شکل", "Shape"), "02")
     Card {
         var pending by remember(n.radius) { mutableFloatStateOf(n.radius.toFloat()) }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -448,27 +614,38 @@ private fun NoirSettings() {
             onDone = { val v = pending.roundToInt(); Look.noir { it.copy(radius = v) } })
     }
 
-    Label(tr("صفحهٔ اصلی", "Home"), "02")
+    Label(tr("صفحهٔ اصلی", "Home"), "03")
     Card {
         Title(tr("نمای بالا", "Top view"))
-        Tiles(listOf(tr("ساده", "Simple") to NoirHero.Simple, tr("درخشش", "Glow") to NoirHero.Glow, tr("تونل", "Tunnel") to NoirHero.Tunnel), n.hero,
-            { v -> Look.noir { it.copy(hero = v) } }) { v, _ ->
+        val heroTile: @Composable (NoirHero, Boolean) -> Unit = { v, _ ->
             val tint = if (n.flagColors) flagPalette("DE", BX.Text, BX.Midnight)?.let { HeroTint(it, 1f) } else null
             Hero(ConnState.Connected, v, 3.2f, 0f, Modifier.fillMaxSize().padding(8.dp), tint)
         }
+        Tiles(listOf(tr("پرچم", "Flag") to NoirHero.Flag, tr("کره", "Globe") to NoirHero.Globe, tr("ساده", "Simple") to NoirHero.Simple), n.hero,
+            { v -> Look.noir { it.copy(hero = v) } }, heroTile)
+        Tiles(listOf(tr("درخشش", "Glow") to NoirHero.Glow, tr("تونل", "Tunnel") to NoirHero.Tunnel), n.hero,
+            { v -> Look.noir { it.copy(hero = v) } }, heroTile)
         Divider()
-        ToggleRow(tr("ستاره‌ها", "Stars"), tr("ستاره‌های متحرک پشت صفحه‌ها", "Moving stars behind the screens"), n.stars) { v -> Look.noir { it.copy(stars = v) } }
+        val starsApply = n.hero == NoirHero.Tunnel || n.hero == NoirHero.Globe
+        Box(Modifier.alpha(if (starsApply) 1f else 0.45f)) {
+            ToggleRow(tr("ستاره‌ها", "Stars"),
+                if (starsApply) tr("ستاره‌های متحرک پشت تونل و کره", "Moving stars behind the tunnel and the globe")
+                else tr("فقط برای «تونل» و «کره»", "Only for «Tunnel» and «Globe»"), n.stars && starsApply) { v ->
+                if (starsApply) Look.noir { it.copy(stars = v) }
+            }
+        }
         Divider()
         ToggleRow(tr("درخشش اتصال", "Connect glow"), tr("یک درخشش کوتاه وقتی تونل وصل می‌شود", "A short glow when the tunnel connects"), n.connectGlow) { v -> Look.noir { it.copy(connectGlow = v) } }
         Divider()
         ToggleRow(tr("رنگ پرچم هنگام اتصال", "Flag colours when connected"), tr("نمای بالا و درخشش با رنگ‌های پرچم کشور خروجی؛ قطع که باشد سیاه‌وسفید", "Top view and glow take the exit country's flag colours; monochrome while disconnected"), n.flagColors) { v -> Look.noir { it.copy(flagColors = v) } }
     }
     Card {
-        Title(tr("تابلوی خروج", "Exit board"))
+        ToggleRow(tr("تابلوی خروج", "Exit board"), tr("نام کشور خروجی روی تابلوی ورق‌خور؛ خاموش = نوشتهٔ ساده", "The exit country's name on a split-flap board; off = plain text"), n.exitBoard == ExitBoard.Flip) { v ->
+            Look.noir { it.copy(exitBoard = if (v) ExitBoard.Flip else ExitBoard.Plain) }
+        }
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(BX.Midnight).padding(vertical = 18.dp, horizontal = 12.dp), contentAlignment = Alignment.Center) {
             if (n.exitBoard == ExitBoard.Flip) FlipBoard("GERMANY") else T(if (fa) "آلمان" else "Germany", size = 26.sp, weight = FontWeight.Bold)
         }
-        Seg(listOf(tr("ورق‌خور", "Flip board") to ExitBoard.Flip, tr("ساده", "Plain") to ExitBoard.Plain), n.exitBoard) { v -> Look.noir { it.copy(exitBoard = v) } }
     }
     Card {
         Title(tr("دکمهٔ اتصال", "Connect button"))
@@ -483,7 +660,16 @@ private fun NoirSettings() {
         }
     }
 
-    Label(tr("داک", "Dock"), "03")
+    Label(tr("داک و وضعیت", "Dock & status"), "04")
+    Card {
+        ToggleRow(tr("پنهان شدن هنگام اسکرول", "Hide on scroll"), tr("داک با اسکرول به پایین پنهان و با اسکرول به بالا پیدا می‌شود", "The dock hides while scrolling down and returns on scrolling up"), n.hideDockOnScroll) { v ->
+            Look.noir { it.copy(hideDockOnScroll = v) }
+        }
+        Divider()
+        ToggleRow(tr("نشانگر وضعیت", "Status indicator"), tr("وضعیت اتصال بالای داک", "Connection status above the dock"), n.statusIndicator) { v ->
+            Look.noir { it.copy(statusIndicator = v) }
+        }
+    }
     Card {
         ToggleRow(tr("مات", "Frosted"), tr("شیشهٔ مات و نیمه‌شفاف برای داک", "Frosted, see-through glass for the dock"), n.dockGlass) { v -> Look.noir { it.copy(dockGlass = v) } }
         if (n.dockGlass) {
@@ -494,11 +680,14 @@ private fun NoirSettings() {
         }
     }
 
-    Label(tr("ردیف سرورها", "Server rows"), "04")
+    Label(tr("حرکت", "Motion"), "05")
+    MotionCard()
+
+    Label(tr("ردیف سرورها", "Server rows"), "06")
     Card {
         SampleServerRow()
         Divider()
-        ToggleRow(tr("پرچم", "Flag"), tr("پرچم کشور هر سرور در فهرست ایکسری", "Each server's country flag in the Xray list"), n.rowFlag) { v -> Look.noir { it.copy(rowFlag = v) } }
+        ToggleRow(tr("پرچم", "Flag"), tr("پرچم کشور هر سرور در فهرست ایکسری؛ کشور از نام یا آدرس سرور خوانده می‌شود و سروری که کشورش معلوم نیست دایرهٔ خالی دارد", "Each server's country flag in the Xray list; the country comes from the server's name or address, unknown ones show an empty circle"), n.rowFlag) { v -> Look.noir { it.copy(rowFlag = v) } }
         ToggleRow(tr("نوار سیگنال", "Signal bars"), null, n.rowSignal) { v -> Look.noir { it.copy(rowSignal = v) } }
         ToggleRow(tr("پینگ", "Ping"), null, n.rowPing) { v -> Look.noir { it.copy(rowPing = v) } }
         ToggleRow(tr("پروتکل", "Protocol"), null, n.rowProtocol) { v -> Look.noir { it.copy(rowProtocol = v) } }
@@ -508,31 +697,7 @@ private fun NoirSettings() {
         }
     }
 
-    Label(tr("حرکت", "Motion"), "05")
-    Card {
-        ToggleRow(tr("فشردن فنری", "Springy press"), tr("کارت‌ها با فشردن کمی جمع می‌شوند", "Cards squish a little when pressed"), n.springPress) { v -> Look.noir { it.copy(springPress = v) } }
-        DemoPad(tr("اینجا را فشار بده", "Press here"), null)
-        Divider()
-        ToggleRow(tr("کج شدن", "Tilt"), tr("کارت‌ها به سمت انگشت خم می‌شوند", "Cards lean toward your finger"), n.tilt) { v -> Look.noir { it.copy(tilt = v) } }
-        DemoPad(tr("انگشتت را رویش بکش", "Drag your finger on it"), Icons.Rounded.PanTool)
-        Divider()
-        ToggleRow(tr("ارقام چرخان", "Rolling digits"), tr("ارقام هنگام تغییر می‌چرخند", "Digits roll when they change"), n.rollingDigits) { v -> Look.noir { it.copy(rollingDigits = v) } }
-        var demo by remember { mutableIntStateOf(1284) }
-        Box(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(BX.Midnight).pressable { demo = (demo * 7 + 311) % 9000 + 300 }.padding(16.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    RollingText(String.format(java.util.Locale.US, "%.1f", demo / 10f), 30.sp, weight = FontWeight.Bold)
-                    T(" MB/s", color = BX.Muted, size = 14.sp, modifier = Modifier.padding(bottom = 5.dp))
-                }
-            }
-        }
-        Caption(tr("بزن تا عدد عوض شود", "Tap to change the number"))
-    }
-
-    Label(tr("نوشته", "Type"), "06")
+    Label(tr("فونت", "Font"), "07")
     Card {
         Title(tr("فونت", "Font"))
         Tiles(listOf("Archivo" to NoirFont.Archivo, tr("پهن", "Wide") to NoirFont.Wide, tr("سیستم", "System") to NoirFont.System), n.font,
@@ -547,7 +712,7 @@ private fun NoirSettings() {
         T("\u200E1111.1 · 8080.8 ms", size = 18.sp, weight = FontWeight.Medium)
     }
 
-    Label(tr("حس لمس", "Touch"), "07")
+    Label(tr("حس لمس", "Touch"), "08")
     Card {
         ToggleRow(tr("لرزش", "Haptics"), tr("لرزش کوتاه هنگام لمس و تغییر کلیدها", "A short buzz on taps and switches"), n.haptics) { v -> Look.noir { it.copy(haptics = v) } }
     }
@@ -667,4 +832,91 @@ private fun DemoPad(text: String, icon: androidx.compose.ui.graphics.vector.Imag
             if (icon != null) { Spacer(Modifier.width(8.dp)); Icon(icon, null, tint = BX.Text, modifier = Modifier.size(18.dp)) }
         }
     }
+}
+
+
+@Composable
+private fun MotionCard() {
+    val n = Look.n
+    Card {
+        ToggleRow(tr("فشردن فنری", "Springy press"), tr("کارت‌ها با فشردن کمی جمع می‌شوند", "Cards squish a little when pressed"), n.springPress) { v -> Look.noir { it.copy(springPress = v) } }
+        DemoPad(tr("اینجا را فشار بده", "Press here"), null)
+        Divider()
+        ToggleRow(tr("کج شدن", "Tilt"), tr("کارت‌ها به سمت انگشت خم می‌شوند", "Cards lean toward your finger"), n.tilt) { v -> Look.noir { it.copy(tilt = v) } }
+        DemoPad(tr("انگشتت را رویش بکش", "Drag your finger on it"), Icons.Rounded.PanTool)
+        Divider()
+        ToggleRow(tr("ارقام چرخان", "Rolling digits"), tr("ارقام هنگام تغییر می‌چرخند", "Digits roll when they change"), n.rollingDigits) { v -> Look.noir { it.copy(rollingDigits = v) } }
+        var demo by remember { mutableIntStateOf(1284) }
+        Box(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(BX.Midnight).pressable { demo = (demo * 7 + 311) % 9000 + 300 }.padding(16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    RollingText(String.format(java.util.Locale.US, "%.1f", demo / 10f), 30.sp, weight = FontWeight.Bold)
+                    T(" MB/s", color = BX.Muted, size = 14.sp, modifier = Modifier.padding(bottom = 5.dp))
+                }
+            }
+        }
+        Caption(tr("بزن تا عدد عوض شود", "Tap to change the number"))
+    }
+
+}
+
+/** Live preview of Noir's colours: a mini home card in the current black/white, background and main colour. */
+@Composable
+private fun NoirColourPreview() {
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(BX.Midnight).border(1.dp, BX.Stroke, RoundedCornerShape(18.dp)).padding(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                T("BoltX", size = 16.sp, weight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                T(tr("متصل", "Connected"), size = 12.sp, color = BX.Muted)
+            }
+            Box(Modifier.fillMaxWidth().height(40.dp).clip(CircleShape).background(BX.Turquoise), contentAlignment = Alignment.Center) {
+                T(tr("قطع اتصال", "Disconnect"), color = BX.OnAccent, size = 14.sp, weight = FontWeight.Bold)
+            }
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(BX.Midnight2).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                RoundFlag("de", 18.dp); Spacer(Modifier.width(8.dp))
+                T(tr("آلمان", "Germany"), size = 13.sp, modifier = Modifier.weight(1f))
+                T("\u200E84 ms", size = 13.sp, color = BX.Turquoise, weight = FontWeight.Medium)
+            }
+        }
+    }
+}
+
+/** «رنگ اصلی»: black (default), blue, orange, pink, purple, green, gold, and rainbow/dynamic. */
+@Composable
+private fun AccentSwatches(current: app.boltx.data.NoirAccent) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        app.boltx.data.NoirAccent.entries.forEach { a ->
+            val sel = a == current
+            val fill: Brush = when (a) {
+                app.boltx.data.NoirAccent.Ink -> SolidColor(if (Look.dark) Color.White else Color.Black)
+                app.boltx.data.NoirAccent.Rainbow -> Brush.sweepGradient(listOf(Color(0xFFFF4F4F), Color(0xFFFFC107), Color(0xFF4CAF50), Color(0xFF2196F3), Color(0xFF9C27B0), Color(0xFFFF4F4F)))
+                else -> SolidColor(Color(a.argb))
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).border(if (sel) 3.dp else 1.dp, if (sel) BX.Text else BX.Stroke, CircleShape)
+                        .padding(if (sel) 5.dp else 2.dp).clip(CircleShape).background(fill).pressable { Look.noir { it.copy(accent = a) } },
+                )
+                Spacer(Modifier.height(4.dp))
+                T(accentName(a), size = 11.sp, color = if (sel) BX.Text else BX.Muted)
+            }
+        }
+    }
+    if (current == app.boltx.data.NoirAccent.Rainbow) Caption(tr("وصل که باشی رنگ پرچم کشور خروجی؛ قطع که باشی رنگ‌ها آرام عوض می‌شوند", "Connected: the exit flag's colour; disconnected: colours change slowly"))
+}
+
+@Composable
+private fun accentName(a: app.boltx.data.NoirAccent) = when (a) {
+    app.boltx.data.NoirAccent.Ink -> tr("سیاه", "Black")
+    app.boltx.data.NoirAccent.Blue -> tr("آبی", "Blue")
+    app.boltx.data.NoirAccent.Orange -> tr("نارنجی", "Orange")
+    app.boltx.data.NoirAccent.Pink -> tr("صورتی", "Pink")
+    app.boltx.data.NoirAccent.Purple -> tr("بنفش", "Purple")
+    app.boltx.data.NoirAccent.Green -> tr("سبز", "Green")
+    app.boltx.data.NoirAccent.Gold -> tr("طلایی", "Gold")
+    app.boltx.data.NoirAccent.Rainbow -> tr("رنگین‌کمان", "Rainbow")
 }

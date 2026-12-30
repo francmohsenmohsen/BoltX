@@ -221,11 +221,43 @@ object CoreSettingsSchema {
             L("اولویت و روشن/خاموش حساب‌ها، سرور با پینگ، روش ورود، انتقال، فرگمنت، رله، DNS، WARP خود Foxx", "Account priority and on/off, servers with ping, sign-in route, transport, fragment, relay, DNS, Foxx's own WARP")),
     )
 
+    // ------------------------------------------------------------------ Aether «اتر» (Cloudflare WARP through the Aether engine)
+
+    private val aether = listOf(
+        Field("protocol", FieldKind.Choice, L("پروتکل", "Protocol"),
+            L("گول و مسک‌درمسک خروجی دیگری از کلودفلر می‌گیرند", "gool and MASQUE-in-MASQUE get another Cloudflare exit"), "masque",
+            listOf(o("masque", "MASQUE"), o("gool", "گول (وایرگارد در MASQUE)", "gool (WireGuard in MASQUE)"),
+                o("mim", "MASQUE در MASQUE", "MASQUE in MASQUE"), o("wg", "وایرگارد", "WireGuard"))),
+        Field("transport", FieldKind.Choice, L("انتقال MASQUE", "MASQUE transport"),
+            L("HTTP/2 روی TCP در ایران معمولاً بهتر رد می‌شود", "HTTP/2 over TCP usually gets through better in Iran"), "h2",
+            listOf(o("h2", "HTTP/2 (TCP)"), o("h3", "HTTP/3 (QUIC)")), showIf = listOf(on("protocol", "masque", "gool", "mim"))),
+        Field("scan", FieldKind.Choice, L("اسکن گیت‌وی", "Gateway scan"), null, "balanced",
+            listOf(o("turbo", "سریع", "Turbo"), o("balanced", "متعادل", "Balanced"), o("thorough", "کامل", "Thorough"),
+                o("verified", "فقط تأییدشده", "Verified"), o("ironclad", "با درخواست واقعی", "Ironclad (real request)"))),
+        Field("noize", FieldKind.Choice, L("مبهم‌سازی", "Obfuscation"), null, "",
+            listOf(o("", "پیش‌فرض موتور", "Engine default"), o("off", "خاموش", "Off"), o("light", "سبک", "Light"),
+                o("firewall", "فایروال", "Firewall"), o("balanced", "متعادل", "Balanced"), o("gfw", "سخت (GFW)", "Strict (GFW)"),
+                o("aggressive", "شدید", "Aggressive"))),
+        Field("ip", FieldKind.Choice, L("نسخه IP", "IP version"), null, "v4",
+            listOf(o("v4", "IPv4"), o("v6", "IPv6"), o("both", "هر دو", "Both"))),
+        Field("sni", FieldKind.Text, L("SNI دست‌دادن MASQUE", "MASQUE handshake SNI"),
+            L("خالی = نام خود موتور", "Empty = the engine's own name"), "", placeholder = "www.speedtest.net",
+            showIf = listOf(on("protocol", "masque", "gool", "mim"))),
+        Field("fragment", FieldKind.Toggle, L("فرگمنت سلام TLS", "Fragment the TLS hello"),
+            L("برای HTTP/2 و درخواست‌های API وارپ", "For HTTP/2 and the WARP API calls"), "false"),
+        Field("peer", FieldKind.Text, L("گیت‌وی دستی", "Manual gateway"), L("ip:port — خالی = اسکن", "ip:port — empty = scan"), "", placeholder = "162.159.198.1:443"),
+        Field("dns", FieldKind.Text, L("DNS داخل تونل", "DNS inside the tunnel"), null, "1.1.1.1,1.0.0.1", placeholder = "1.1.1.1,1.0.0.1"),
+        Field("about", FieldKind.Note, L("اتر", "Aether"),
+            L("موتور Aether (مجوز AGPL-3.0، نسخه arman-org) وارپ کلودفلر را روی پورت محلی خودش (۱۰۸۹۰) می‌دهد؛ پینگ، خروجی و حجم در خانه نشان داده می‌شود. فقط وقتی خودش یا «هوشمند» انتخاب شود اجرا می‌شود.",
+              "The Aether engine (AGPL-3.0, arman-org build) serves Cloudflare WARP on its own local port (10890); ping, exit and data show on Home. It runs only when it or «Auto» is chosen.")),
+        Field("resetAether", FieldKind.Action, L("ساخت دوباره هویت وارپ اتر", "Create a new Aether WARP identity")),
+    )
+
     // ------------------------------------------------------------------ Auto
 
     private val autoOrder = listOf(
         Field("order", FieldKind.Order, L("ترتیب امتحان هسته‌ها", "Order of cores to try"),
-            L("نگه دارید و بکشید تا جابه‌جا شود", "Long-press and drag to reorder"), "xray\nwarp\nlantern\ngeph"),
+            L("نگه دارید و بکشید تا جابه‌جا شود", "Long-press and drag to reorder"), "xray\nwarp\nlantern\ngeph\naether"),
         Field("timeout", FieldKind.Number, L("مهلت هر تلاش", "Timeout per attempt"),
             L("بعد از این مدت هسته بعدی امتحان می‌شود", "After this the next core is tried"), "12", placeholder = "12", unit = "s"),
     )
@@ -244,6 +276,7 @@ object CoreSettingsSchema {
         "lantern" -> lantern
         "geph" -> geph
         "mozilla" -> foxx
+        "aether" -> aether
         else -> emptyList()
     }
 

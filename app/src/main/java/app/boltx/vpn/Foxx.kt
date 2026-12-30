@@ -15,7 +15,10 @@ import java.net.URL
  * process, shared by the VPN service and the settings panel.
  */
 object Foxx {
-    const val SOCKS_PORT = 10850
+    /** The core's SOCKS5 port this run (Ports.FOXX_SOCKS: 10850 unless taken). */
+    @Volatile var socksPort: Int = Ports.FOXX_SOCKS.default; private set
+    /** The side WARP for the ports Mozilla refuses (853, 5222, 8883, …): off | unavailable | starting | ready | core | error. */
+    @Volatile var sideWarp: String = ""; private set
     @Volatile private var proc: NativeProc? = null
     @Volatile var dashboard: String = ""; private set
     @Volatile var proxy: String = ""; private set
@@ -35,14 +38,21 @@ object Foxx {
      * BoltX core's SOCKS5 (WARP, or the running VPN) for Mozilla's sign-in, API and proxy connections; "" = none.
      */
     @Synchronized
-    fun ensure(ctx: Context, on: Boolean, upstream: String = ""): NativeProc {
+    fun ensure(ctx: Context, on: Boolean, upstream: String = "", avoid: Set<Int> = setOf(XrayConfig.SOCKS_PORT)): NativeProc {
         proc?.let { if (it.alive && upstream == runningUpstream && (proxyOn == on || (proxyOn && !on))) return it }
         stop()
         if (!available(ctx)) throw IllegalStateException("Foxx engine missing from this build")
-        dashboard = ""; proxy = ""; error = ""
-        val args = mutableListOf(bin(ctx).absolutePath, "-data", dir(ctx).absolutePath, "-socks", "127.0.0.1:$SOCKS_PORT")
+        dashboard = ""; proxy = ""; error = ""; sideWarp = ""
+        // Fixed ports of its own (build.14): SOCKS, its WARP engines and its dashboard never share a port with another core.
+        socksPort = Ports.pickLogged("foxx", Ports.FOXX_SOCKS, avoid)
+        val warpPort = runCatching { Ports.pick(Ports.FOXX_WARP, avoid) }.getOrDefault(Ports.FOXX_WARP.default)
+        val dashPort = runCatching { Ports.pick(Ports.FOXX_DASHBOARD, avoid) }.getOrDefault(0)
+        val args = mutableListOf(bin(ctx).absolutePath, "-data", dir(ctx).absolutePath, "-socks", "127.0.0.1:$socksPort",
+            "-warp-port", warpPort.toString())
+        if (dashPort > 0) args += listOf("-dashboard", "127.0.0.1:$dashPort")
         File(ctx.applicationInfo.nativeLibraryDir, "libaether.so").takeIf { it.exists() }?.let { args += listOf("-warp-engine", it.absolutePath) }
-        if (!on) args += "-off"
+        if (!on) args += "-off" else args += "-side-warp"
+        VpnBus.log("foxx", "ports: SOCKS 127.0.0.1:$socksPort, WARP engine from $warpPort, dashboard ${if (dashPort > 0) "127.0.0.1:$dashPort" else "any free"}")
         // Only an upstream BoltX set is ever removed again; one the user typed in the panel stays.
         val prefs = ctx.getSharedPreferences("foxx", Context.MODE_PRIVATE)
         val mine = prefs.getString("upstream", "").orEmpty()
@@ -55,6 +65,17 @@ object Foxx {
                 when (j.optString("event")) {
                     "status" -> { dashboard = j.optString("dashboard"); proxy = j.optString("proxy"); error = j.optString("error") }
                     "error", "exit" -> error = j.optString("msg")
+                    "side_warp" -> {
+                        sideWarp = j.optString("state")
+                        VpnBus.log("foxx", when (sideWarp) {
+                            "ready" -> "ports besides 80/443/8080/8443 (853 Private DNS, 5222 WhatsApp/XMPP, 8883 MQTT, …): through Foxx's WARP (${j.optString("detail")})"
+                            "starting" -> "ports besides 80/443/8080/8443: starting Foxx's WARP for them (${j.optString("detail")})"
+                            "core" -> "ports besides 80/443/8080/8443: through Foxx's WARP that carries the connection"
+                            "off" -> "ports besides 80/443/8080/8443: «پورت‌های غیر از وب از WARP» is off; they cannot go out through Mozilla"
+                            "unavailable" -> "ports besides 80/443/8080/8443: no WARP engine in this build; they cannot go out through Mozilla"
+                            else -> "ports besides 80/443/8080/8443: WARP failed (${j.optString("detail")}); they cannot go out through Mozilla"
+                        })
+                    }
                 }
             }
         }.start()
@@ -67,7 +88,7 @@ object Foxx {
     fun stop() {
         proc?.stop(); proc = null
         tail?.interrupt(); tail = null
-        dashboard = ""; proxy = ""
+        dashboard = ""; proxy = ""; sideWarp = ""
     }
 
     /** The core's last renewal failure (status.json last_error), e.g. no_usable_account. */

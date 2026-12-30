@@ -141,6 +141,16 @@ private fun MainPage(ui: FoxxUi, s: FoxxSettings, fa: Boolean, set: (FoxxSetting
             }
             Switch(s.iranRouting)
         }
+        Row(Modifier.fillMaxWidth().clickable { set(s.copy(warpOtherPorts = !s.warpOtherPorts)) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                T(t("پورت‌های غیر از وب از WARP", "Non-web ports through WARP"), size = 14.sp, weight = FontWeight.Medium)
+                T(t("پراکسی موزیلا فقط پورت‌های ۸۰، ۴۴۳، ۸۰۸۰ و ۸۴۴۳ را وصل می‌کند؛ بقیه (پیام‌رسان‌ها مثل واتساپ و تلگرام روی ۵۲۲۲، اعلان‌ها و MQTT روی ۸۸۸۳، DNS خصوصی روی ۸۵۳) از WARP خود Foxx می‌روند.",
+                    "Mozilla's proxy only connects to ports 80, 443, 8080 and 8443; the rest (messengers such as WhatsApp and Telegram on 5222, push/MQTT on 8883, Private DNS on 853) go through Foxx's own WARP."), color = BX.Muted, size = 11.sp, maxLines = 5)
+            }
+            Switch(s.warpOtherPorts)
+        }
+        if (!s.warpOtherPorts) T(t("خاموش است: «DNS خصوصی» اندروید (پورت ۸۵۳) و پیام‌رسان‌هایی که پورت دیگری می‌خواهند وصل نمی‌شوند. DNS خصوصی را در تنظیمات اندروید روی «خاموش» یا «خودکار» بگذارید.",
+            "Off: Android «Private DNS» (port 853) and messengers that need other ports will not connect. Set Private DNS to «Off» or «Automatic» in Android settings."), color = BX.Danger, size = 11.sp, maxLines = 4)
         T(t("MTU تونل Foxx را بولت‌ایکس خودش ۱۲۸۰ می‌گذارد.", "BoltX sets Foxx's tunnel MTU to 1280 itself."), color = BX.Faint, size = 11.sp)
     }
     Button(t("ذخیره", "Save"), primary = true, enabled = ui.config != null && s != ui.settings) { ui.backend?.save(s) }

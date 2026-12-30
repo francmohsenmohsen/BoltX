@@ -23,11 +23,21 @@ object FlagColors {
         "ES" to listOf(0xFFAA151B, 0xFFF1BF00),
     )
 
-    val codes: Set<String> get() = table.keys
+    /** Flags whose stripes are vertical (for the dot-matrix flag hero). */
+    private val verticalStripes = setOf("BE", "FR", "IT", "IE", "RO", "MD", "MX", "NG", "CI", "ML", "TD", "GN", "PE", "CA", "GT", "MN", "AD", "BB", "CM", "SN", "VC", "PK")
 
-    /** The flag's colours for a country code (any case, "uk" = GB); null when unknown, so the hero stays monochrome. */
+    fun vertical(code: String?): Boolean = code?.trim()?.uppercase() in verticalStripes
+
+    /** Every country with flag colours: the hand-tuned table above plus every flag BoltX ships (FlagPalettes). */
+    val codes: Set<String> get() = table.keys + FlagPalettes.table.keys
+
+    /**
+     * The flag's colours for a country code (any case, "uk" = GB): the hand-tuned table first, then the colours measured
+     * from the shipped flag image (build.14: Belgium and every other exit country without a hand-tuned entry stayed
+     * monochrome). Null only for a code BoltX has no flag for.
+     */
     fun of(code: String?): List<Long>? {
-        val c = code?.trim()?.uppercase()?.let { if (it == "UK") "GB" else it } ?: return null
-        return table[c]
+        val c = code?.trim()?.uppercase()?.let { if (it == "UK") "GB" else it }?.takeIf { it.length == 2 } ?: return null
+        return table[c] ?: FlagPalettes.table[c]?.toList()
     }
 }
