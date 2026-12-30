@@ -248,7 +248,13 @@ private fun BxSlider(value: Float, range: ClosedFloatingPointRange<Float>, steps
 @Composable
 private fun DesignGallery(current: Design) {
     Card {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val gallery = rememberScrollState()
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        // The active design's card is scrolled into view (5 designs do not fit on one screen).
+        androidx.compose.runtime.LaunchedEffect(current) {
+            gallery.scrollTo(with(density) { (108.dp * Design.entries.indexOf(current)).roundToPx() }.coerceAtMost(gallery.maxValue.takeIf { it > 0 } ?: Int.MAX_VALUE))
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(gallery), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DesignCard(tr("بولت‌ایکس", "BoltX"), current == Design.BoltX, { Look.update { it.copy(design = Design.BoltX) } }) { BoltXThumb() }
             DesignCard(tr("نوآر", "Noir"), current == Design.Noir, { Look.update { it.copy(design = Design.Noir) } }) { NoirThumb() }
             DesignCard(tr("۸ بیتی", "8-bit"), current == Design.Pixel, { Look.update { it.copy(design = Design.Pixel) } }) { PixelThumb() }

@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -145,7 +146,8 @@ fun PixelHome(state: AppState, time: Float, onOpenProtocols: () -> Unit) {
             T(statusText(state.conn, fa), size = 14.sp, weight = FontWeight.Bold, color = if (connected) BX.Turquoise else BX.Muted)
         }
         Box(Modifier.fillMaxWidth().height(280.dp).border(3.dp, BX.Text)) {
-            Canvas(Modifier.fillMaxSize()) { pixelCity(time, connected, state.conn == ConnState.Connecting, p.twinkle, tint, flagTint) }
+            val flagCols = app.boltx.data.FlagColors.of(state.shownCountry)?.map { Color(it) }
+            Canvas(Modifier.fillMaxSize().clipToBounds()) { pixelCity(time, connected, state.conn == ConnState.Connecting, p.twinkle, tint, flagTint, flagCols) }
         }
         Notes(state, BX.Muted)
         PixelButton(buttonText(state.conn, fa), primary = true) { state.toggleConnection() }
@@ -180,7 +182,7 @@ private fun PixelButton(text: String, primary: Boolean, onClick: () -> Unit) {
     ) { T(text.uppercase(), size = 17.sp, weight = FontWeight.Bold, color = if (primary) BX.OnAccent else BX.Text) }
 }
 
-private fun DrawScope.pixelCity(time: Float, connected: Boolean, connecting: Boolean, twinkle: Boolean, tint: HeroTint?, flagTint: HeroTint?) {
+private fun DrawScope.pixelCity(time: Float, connected: Boolean, connecting: Boolean, twinkle: Boolean, tint: HeroTint?, flagTint: HeroTint?, flagCols: List<Color>?) {
     val px = size.width / 96f
     fun cell(x: Int, y: Int, c: Color, w: Int = 1, h: Int = 1) =
         drawRect(c, Offset(x * px, y * px), Size(w * px + 0.5f, h * px + 0.5f))
@@ -216,7 +218,7 @@ private fun DrawScope.pixelCity(time: Float, connected: Boolean, connecting: Boo
         }
     }
     // brick tower with a flag pole
-    val tx = 8; val tw = 14; val th = 46
+    val tx = 8; val tw = 14; val th = (ground * 0.5f).toInt().coerceAtMost(34)
     for (ty in (ground - th) until ground) for (txx in tx until tx + tw) {
         val brick = ((ty / 2) + (if ((ty / 2) % 2 == 0) txx else txx + 1) / 3) % 2 == 0
         cell(txx, ty, if (brick) Color(0xFFB24A2E) else Color(0xFF8E3820))
@@ -225,23 +227,24 @@ private fun DrawScope.pixelCity(time: Float, connected: Boolean, connecting: Boo
     cell(tx + 4, ground - th + 8, Color(0xFF2B1B10), 6, 6)   // door-ish window
     cell(tx + 5, ground - th + 9, if (connected) Color(0xFFFFE14D) else Color(0xFF5A4030), 4, 4)
     val poleX = tx + tw / 2
-    cell(poleX, ground - th - 20, Color(0xFFD9D9D9), 1, 18)
-    cell(poleX, ground - th - 21, Color(0xFFFFE14D))
-    // the exit country's flag, waving, only while connected
-    val cs = stripes(flagTint, Color(0xFFF4F1E1))
+    val poleH = (ground - th - 3).coerceAtMost(18)
+    cell(poleX, ground - th - 2 - poleH, Color(0xFFD9D9D9), 1, poleH)
+    cell(poleX, ground - th - 3 - poleH, Color(0xFFFFE14D))
+    // the exit country's flag in its own colours, waving, fading in while connected
+    val cs = if (flagTint != null && flagCols != null) flagCols.map { flagTint.mix(Color(0xFFF4F1E1), it) } else null
     if (cs != null) {
         val fw = 18; val fh = 11
         for (fx in 0 until fw) {
             val wave = (sin(time * 5f - fx * 0.55f) * (1.4f * fx / fw)).toInt()
             for (fy in 0 until fh) {
                 val idx = if (flagTint?.vertical == true) fx * cs.size / fw else fy * cs.size / fh
-                cell(poleX + 1 + fx, ground - th - 20 + fy + wave, cs[idx.coerceIn(0, cs.size - 1)])
+                cell(poleX + 1 + fx, ground - th - 2 - poleH + fy + wave, cs[idx.coerceIn(0, cs.size - 1)])
             }
         }
     } else if (connecting) {
         // a white flag climbing the pole while connecting
         val up = ((time * 0.8f) % 1f * 10).toInt()
-        cell(poleX + 1, ground - th - 6 - up, Color(0xFFF4F1E1), 6, 4)
+        cell(poleX + 1, ground - th - 6 - (up * poleH / 12), Color(0xFFF4F1E1), 6, 4)
     }
     // ground: grass and soil
     cell(0, ground, Color(0xFF3FA34D), 96, 2)
@@ -272,7 +275,8 @@ fun AsciiHome(state: AppState, time: Float, onOpenProtocols: () -> Unit) {
             }
             androidx.compose.material3.Text(
                 asciiGlobe(if (a.spin) time * (0.25f + 0.5f * if (connected) 1f else 0f) else 1.3f, ink, stripes(tint, ink), tint?.vertical == true),
-                fontFamily = FontFamily.Monospace, fontSize = 9.sp, lineHeight = 9.sp, color = ink,
+                fontFamily = FontFamily.Monospace, fontSize = 9.sp, lineHeight = 9.sp, color = ink, softWrap = false,
+                style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )

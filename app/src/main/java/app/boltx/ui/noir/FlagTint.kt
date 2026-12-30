@@ -34,7 +34,11 @@ private fun saturation(c: Color): Float {
 
 /** Flag colours readable on [bg]: a colour too close to the background (white on light, black on dark) becomes [ink]. */
 fun flagPalette(code: String?, ink: Color, bg: Color): List<Color>? =
-    FlagColors.of(code)?.map { Color(it) }?.map { if (abs(it.luminance() - bg.luminance()) < 0.12f) ink else it }
+    FlagColors.of(code)?.map { Color(it) }?.map { if (nearlySame(it, bg)) ink else it }
+
+/** Only a colour that is practically the background (black on black, white on white) is swapped; dark blue or red on black stays. */
+private fun nearlySame(a: Color, b: Color): Boolean =
+    abs(a.red - b.red) + abs(a.green - b.green) + abs(a.blue - b.blue) < 0.3f && abs(a.luminance() - b.luminance()) < 0.12f
 
 /** Smoothly blends the hero to [code]'s flag while [active]; back to monochrome otherwise. «کاهش حرکت» snaps. */
 @Composable
