@@ -14,6 +14,16 @@ if [ ! -d "$W/.git" ] || [ "$(git -C "$W" rev-parse HEAD 2>/dev/null)" != "$COMM
   git -C "$W" fetch -q --depth 1 https://github.com/armanlife/arman-vpn-client "$COMMIT"
   git -C "$W" checkout -q FETCH_HEAD
 fi
+# BoltX never solves bot checks for the user: the core's automatic Fastly challenge answering (proof-of-work,
+# private access token, client metrics) is switched off. On HTTP 406 the core's own alternate route (relay / WARP
+# upstream) is still tried; otherwise sign-in reports the bot check, and only an image CAPTCHA that a person
+# answers in the core's panel can pass it.
+F="$W/core/internal/fxa/challenge.go"
+if ! grep -q 'boltxNoAutoChallenge' "$F"; then
+  perl -0pi -e 's/func solveFastlyChallenge\(ctx context.Context\) error \{\n/func solveFastlyChallenge(ctx context.Context) error {\n\tif boltxNoAutoChallenge {\n\t\treturn fmt.Errorf("Fastly bot check (HTTP 406): BoltX does not solve it automatically; try again later, through WARP mode or your relay")\n\t}\n/' "$F"
+  printf '\n// boltxNoAutoChallenge: set by BoltX\x27s build (no automatic bot-check solving).\nvar boltxNoAutoChallenge = true\n' >> "$F"
+fi
+grep -q 'if boltxNoAutoChallenge' "$F" || { echo "Foxx: could not switch off the automatic challenge solver" >&2; exit 1; }
 mkdir -p "$W/core/cmd/boltxfoxx" && cp "$ROOT/native/foxx/main.go" "$W/core/cmd/boltxfoxx/main.go"
 export GOTOOLCHAIN=local GOFLAGS=-mod=mod CGO_ENABLED=1 GOOS=android GOARCH=arm64
 export CC="$TC/aarch64-linux-android29-clang" CXX="$TC/aarch64-linux-android29-clang++"
