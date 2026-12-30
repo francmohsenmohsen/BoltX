@@ -40,16 +40,18 @@ import kotlin.random.Random
  */
 @Composable
 fun rememberAmbientClock(fps: Int = 20): State<Float> {
-    val frozen = LocalFrozenTime.current
+    val frozen = LocalFrozenTime.current ?: if (app.boltx.ui.theme.Look.reduceMotion) 3.2f else null
     val t = remember { mutableFloatStateOf(frozen ?: 0f) }
     if (frozen == null) {
         val lifecycle = LocalLifecycleOwner.current.lifecycle
         LaunchedEffect(lifecycle) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                val base = t.floatValue
-                val start = withFrameNanos { it }
+                var last = withFrameNanos { it }
                 while (true) {
-                    withFrameNanos { now -> t.floatValue = base + (now - start) / 1_000_000_000f }
+                    withFrameNanos { now ->
+                        t.floatValue += (now - last) / 1_000_000_000f * app.boltx.ui.theme.Look.a.animSpeed
+                        last = now
+                    }
                     delay(1000L / fps)
                 }
             }

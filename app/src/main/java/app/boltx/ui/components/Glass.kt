@@ -48,17 +48,77 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.boltx.ui.theme.BX
+import app.boltx.ui.theme.Look
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.IntSize
 
-val CardShape = RoundedCornerShape(20.dp)
-val RowShape = RoundedCornerShape(16.dp)
+/** Card corners: BoltX 20dp; Noir uses «گردی گوشه‌ها». */
+val CardShape: RoundedCornerShape get() = RoundedCornerShape(if (Look.isNoir) Look.n.radius.dp else 20.dp)
+val RowShape: RoundedCornerShape get() = RoundedCornerShape(if (Look.isNoir) (Look.n.radius * 0.7f).dp else 16.dp)
 
-/** Spring-press feedback shared by tappable glass elements. */
+/** Haptic tick when Noir's «لرزش» is on. */
+@Composable
+fun rememberTick(): () -> Unit {
+    val h = LocalHapticFeedback.current
+    return { if (Look.isNoir && Look.n.haptics) h.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+}
+
+/**
+ * Press feedback shared by tappable elements. BoltX: gentle spring. Noir: «فشردن فنری» (squish),
+ * «کج شدن» (tilt toward the finger) and «لرزش» (haptic tick), each switchable. «کاهش حرکت» turns motion off.
+ */
 @Composable
 fun Modifier.pressable(onClick: () -> Unit): Modifier {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
-    val sc by animateFloatAsState(if (pressed) 0.96f else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium), label = "press")
-    return this.scale(sc).clickable(interactionSource = src, indication = null, onClick = onClick)
+    val noir = Look.isNoir
+    val still = Look.reduceMotion
+    val squish = when { still -> 1f; !noir -> 0.96f; Look.n.springPress -> 0.92f; else -> 1f }
+    val sc by animateFloatAsState(
+        if (pressed) squish else 1f,
+        spring(if (noir) Spring.DampingRatioHighBouncy else Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium * Look.a.animSpeed * Look.a.animSpeed),
+        label = "press",
+    )
+    val tiltOn = noir && Look.n.tilt && !still
+    var touch by remember { mutableStateOf<Offset?>(null) }
+    var box by remember { mutableStateOf(IntSize.Zero) }
+    val t = touch
+    val tx = if (tiltOn && t != null && box.width > 0) ((t.x / box.width) - 0.5f) * 2f else 0f
+    val ty = if (tiltOn && t != null && box.height > 0) ((t.y / box.height) - 0.5f) * 2f else 0f
+    val rx by animateFloatAsState(-ty * 7f, spring(Spring.DampingRatioMediumBouncy), label = "tiltX")
+    val ry by animateFloatAsState(tx * 7f, spring(Spring.DampingRatioMediumBouncy), label = "tiltY")
+    val tick = rememberTick()
+    return this
+        .onSizeChanged { box = it }
+        .graphicsLayer {
+            scaleX = sc; scaleY = sc
+            rotationX = rx; rotationY = ry
+            cameraDistance = 14f * density
+        }
+        .then(
+            if (tiltOn) Modifier.pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    touch = down.position
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!c.pressed) break
+                        touch = c.position
+                    }
+                    touch = null
+                }
+            } else Modifier,
+        )
+        .clickable(interactionSource = src, indication = null) { tick(); onClick() }
 }
 
 /** Frosted glass surface: translucent fill, hairline light border, optional turquoise glow. */
@@ -90,12 +150,16 @@ fun Glass(
             }
             .clip(shape)
             .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = if (glow) 0.13f else 0.085f),
-                        Color.White.copy(alpha = if (glow) 0.06f else 0.035f),
-                    ),
-                ),
+                if (Look.isNoir || !Look.dark) {
+                    Brush.verticalGradient(listOf(BX.GlassTop, BX.GlassBottom))
+                } else {
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (glow) 0.13f else 0.085f),
+                            Color.White.copy(alpha = if (glow) 0.06f else 0.035f),
+                        ),
+                    )
+                },
             )
             .border(if (glow) 1.4.dp else 1.dp, border, shape),
         content = content,
@@ -151,13 +215,14 @@ fun SignalBars(ping: Int?, modifier: Modifier = Modifier) {
 @Composable
 fun BxSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
     val x by animateDpAsState(if (checked) 18.dp else 0.dp, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow), label = "sw")
-    val track by animateColorAsState(if (checked) BX.Turquoise else Color.White.copy(alpha = 0.12f), label = "swc")
+    val track by animateColorAsState(if (checked) BX.Turquoise else BX.GlassStrong, label = "swc")
+    val tick = rememberTick()
     Box(
         Modifier
             .size(44.dp, 26.dp)
             .clip(CircleShape)
             .background(track)
-            .clickable { onChange(!checked) }
+            .clickable { tick(); onChange(!checked) }
             .padding(3.dp),
     ) {
         Box(
@@ -165,7 +230,7 @@ fun BxSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
                 .offset(x = x)
                 .size(20.dp)
                 .clip(CircleShape)
-                .background(if (checked) BX.Midnight else BX.Muted),
+                .background(if (checked) BX.OnAccent else BX.Muted),
         )
     }
 }
@@ -193,7 +258,7 @@ fun RoundFlag(code: String?, size: Dp = 32.dp, modifier: Modifier = Modifier) {
             .size(size)
             .clip(CircleShape)
             .background(BX.GlassStrong)
-            .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+            .border(1.dp, if (Look.dark) Color.White.copy(alpha = 0.25f) else BX.Stroke, CircleShape),
     ) {
         if (bmp != null) {
             Image(bmp, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())

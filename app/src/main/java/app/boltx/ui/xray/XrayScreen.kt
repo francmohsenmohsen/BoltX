@@ -353,26 +353,44 @@ private fun Chip(label: String, active: Boolean, onClick: () -> Unit) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ServerRow(srv: XrayServer, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+    // Noir «ردیف سرورها»: which parts show and how dense the row is. BoltX always shows everything.
+    val noir = app.boltx.ui.theme.Look.isNoir
+    val n = app.boltx.ui.theme.Look.n
+    val showFlag = !noir || n.rowFlag
+    val showSignal = !noir || n.rowSignal
+    val showPing = !noir || n.rowPing
+    val showProto = !noir || n.rowProtocol
+    val vPad = if (!noir) 10.dp else when (n.density) {
+        app.boltx.data.RowDensity.Compact -> 5.dp
+        app.boltx.data.RowDensity.Normal -> 10.dp
+        app.boltx.data.RowDensity.Open -> 16.dp
+    }
     Glass(Modifier.fillMaxWidth().clip(RowShape).combinedClickable(onClick = onClick, onLongClick = onLongClick), RowShape, glow = selected) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            RoundFlag(srv.countryCode, 34.dp)
-            Spacer(Modifier.width(12.dp))
+        Row(Modifier.padding(horizontal = 14.dp, vertical = vPad), verticalAlignment = Alignment.CenterVertically) {
+            if (showFlag) {
+                RoundFlag(srv.countryCode, if (noir && n.density == app.boltx.data.RowDensity.Compact) 26.dp else 34.dp)
+                Spacer(Modifier.width(12.dp))
+            }
             Column(Modifier.weight(1f)) {
                 T(srv.remark, size = 14.sp, weight = FontWeight.Medium)
-                Spacer(Modifier.height(1.dp))
-                T(
-                    listOf(srv.protocol, srv.network, srv.security).filter { it.isNotBlank() && it != "none" }.joinToString(" · "),
-                    color = BX.Muted, size = 11.sp,
-                )
+                if (showProto) {
+                    Spacer(Modifier.height(1.dp))
+                    T(
+                        listOf(srv.protocol, srv.network, srv.security).filter { it.isNotBlank() && it != "none" }.joinToString(" · "),
+                        color = BX.Muted, size = 11.sp,
+                    )
+                }
             }
             Spacer(Modifier.width(8.dp))
             val delay = srv.pingMs
             val tcp = srv.tcpMs
             when {
                 delay != null && delay >= 0 -> {
-                    SignalBars(delay); Spacer(Modifier.width(6.dp))
-                    T("${delay}ms", color = BX.Turquoise, size = 13.sp, weight = FontWeight.Medium)
+                    if (showSignal) SignalBars(delay)
+                    if (showSignal && showPing) Spacer(Modifier.width(6.dp))
+                    if (showPing) T("${delay}ms", color = BX.Turquoise, size = 13.sp, weight = FontWeight.Medium)
                 }
+                !showPing -> {}
                 delay == -2 -> T("—", color = BX.Faint, size = 13.sp)
                 tcp != null && tcp >= 0 -> T("tcp ${tcp}ms", color = BX.TurquoiseSoft, size = 12.sp)
                 delay != null || tcp != null -> T(s("timeout"), color = BX.Danger.copy(alpha = 0.8f), size = 12.sp)

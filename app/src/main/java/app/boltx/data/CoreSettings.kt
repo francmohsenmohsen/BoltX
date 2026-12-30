@@ -18,8 +18,11 @@ data class L(val fa: String, val en: String) {
 
 data class Opt(val value: String, val label: L)
 
-/** Action = a button row (e.g. «forget learned routes»); its handler lives in MainActivity. Info = a read-only status row. */
-enum class FieldKind { Toggle, Choice, Text, Number, List, Order, Action, Info }
+/**
+ * Action = a button row (e.g. «forget learned routes»); its handler lives in MainActivity. Info = a read-only status row.
+ * Note = a short explanatory card (its label is the title, its hint the text); it stores nothing.
+ */
+enum class FieldKind { Toggle, Choice, Text, Number, List, Order, Action, Info, Note }
 
 /**
  * One editable setting of a core. Values are stored as strings: "true"/"false" for toggles,
@@ -178,9 +181,15 @@ object CoreSettingsSchema {
     // ------------------------------------------------------------------ Lantern
 
     private val lantern = listOf(
-        Field("location", FieldKind.Choice, L("مکان سرور", "Server location"),
-            L("فهرست بعد از اولین اتصال از لنترن گرفته می‌شود", "The list comes from Lantern after the first connection"), "",
-            listOf(o("", "خودکار", "Auto"))),
+        Field("country", FieldKind.Choice, L("کشور", "Country"),
+            L("کشورهایی که لنترن واقعاً سرور دارد؛ فهرست بعد از اولین اتصال از لنترن گرفته می‌شود", "Countries Lantern really has servers in; the list comes from Lantern after the first connection"), "",
+            listOf(o("", "خودکار", "Auto")), vertical = true),
+        Field("onFail", FieldKind.Choice, L("اگر کشور انتخابی وصل نشد", "If the chosen country does not connect"), null, "ask",
+            listOf(o("ask", "از من بپرس", "Ask me"), o("auto", "کشور دیگر خودکار", "Another country automatically"))),
+        Field("quota", FieldKind.Info, L("حجم رایگان", "Free data")),
+        Field("howItWorks", FieldKind.Note, L("این چطور کار می‌کند", "How this works"),
+            L("لنترن با حساب رایگان خودش وصل می‌شود و سرورش را خودش انتخاب می‌کند، مگر کشوری انتخاب کنید. اگر سرورهای آن کشور وصل نشوند، با «از من بپرس» پیامی می‌بینید و کشور و هسته هیچ‌وقت خودبه‌خود عوض نمی‌شوند؛ با «کشور دیگر خودکار» لنترن خودش کشور دیگری را امتحان می‌کند. «حجم رایگان» همان چیزی است که سرور لنترن برای این دستگاه گزارش می‌دهد.",
+              "Lantern connects with its own free account and picks its server itself unless you choose a country. If that country's servers do not connect, «Ask me» shows a prompt and never switches the country or the core by itself; «Another country automatically» lets Lantern try another country. «Free data» is what Lantern's server reports for this device.")),
         Field("smartRouting", FieldKind.Toggle, L("مسیریابی هوشمند لنترن", "Lantern smart routing"),
             L("فقط سایت‌های فیلترشده از پراکسی می‌روند", "Only blocked sites go through the proxy"), "false"),
         Field("adBlock", FieldKind.Toggle, L("مسدودسازی تبلیغات لنترن", "Lantern ad blocking"), null, "false"),
@@ -205,10 +214,11 @@ object CoreSettingsSchema {
     // ------------------------------------------------------------------ Foxx (Arman VPN core: Mozilla's VPN network)
 
     private val foxx = listOf(
-        Field("panel", FieldKind.Action, L("حساب‌ها، ورود، سرورها و تنظیمات", "Accounts, sign-in, servers and settings"),
-            L("ورود با حساب فایرفاکس خودتان؛ حساب‌ها و سهمیه، سرورها با پینگ، انتقال، فرگمنت، رله، DNS و MTU", "Sign in with your own Firefox account; accounts and quota, servers with ping, transport, fragment, relay, DNS, MTU")),
-        Field("warpMode", FieldKind.Toggle, L("حالت وارپ", "WARP mode"),
-            L("اتصال به سرورهای موزیلا از داخل وارپ (با تنظیمات هسته وارپ: SNI، اندپوینت، HTTP/2 یا 3، فرگمنت، نسخه IP، MTU)", "Reach Mozilla's servers through WARP (with the WARP core's settings: SNI, endpoint, HTTP/2 or 3, fragment, IP version, MTU)"), "false"),
+        Field("signIn", FieldKind.Action, L("ورود به حساب Firefox", "Sign in to Firefox account"),
+            L("صفحه خود موزیلا؛ کد یا کپچا را خودتان وارد می‌کنید", "Mozilla's own page; you enter any code or CAPTCHA yourself")),
+        Field("account", FieldKind.Info, L("حساب‌ها", "Accounts")),
+        Field("manage", FieldKind.Action, L("حساب‌ها، سرور، WARP و تنظیمات Foxx", "Accounts, server, WARP and Foxx settings"),
+            L("اولویت و روشن/خاموش حساب‌ها، سرور با پینگ، روش ورود، انتقال، فرگمنت، رله، DNS، WARP خود Foxx", "Account priority and on/off, servers with ping, sign-in route, transport, fragment, relay, DNS, Foxx's own WARP")),
     )
 
     // ------------------------------------------------------------------ Auto
@@ -252,7 +262,7 @@ object CoreSettingsSchema {
 
     /** All values of a core with defaults filled in. */
     fun values(coreId: String, saved: Map<String, String>?): Map<String, String> =
-        fields(coreId).filter { it.kind != FieldKind.Action && it.kind != FieldKind.Info }.associate { it.key to (saved?.get(it.key) ?: it.default) }
+        fields(coreId).filter { it.kind != FieldKind.Action && it.kind != FieldKind.Info && it.kind != FieldKind.Note }.associate { it.key to (saved?.get(it.key) ?: it.default) }
 
     /**
      * build.8 saved every default along with any edit of a sheet. Two of those defaults were proven not to work

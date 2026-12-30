@@ -116,6 +116,7 @@ jobs:
           unzip -l dist/BoltX-${VERSION_NAME}-arm64-v8a.apk | grep 'lib/arm64-v8a/libboltxlantern.so'
           unzip -l dist/BoltX-${VERSION_NAME}-arm64-v8a.apk | grep 'lib/arm64-v8a/libgeph5.so'
           unzip -l dist/BoltX-${VERSION_NAME}-arm64-v8a.apk | grep 'lib/arm64-v8a/libfoxx.so'
+          unzip -l dist/BoltX-${VERSION_NAME}-arm64-v8a.apk | grep 'lib/arm64-v8a/libaether.so'
 
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
 
@@ -126,7 +127,7 @@ jobs:
           name: BoltX ${{ env.VERSION_NAME }} (build ${{ github.run_number }})
           prerelease: true
           body: |
-            BoltX ${{ env.VERSION_NAME }} build ${{ github.run_number }} — Strict core selection: the core you pick is the only core Connect starts (no fallback or mixing; a failure is shown and logged in that core's tab); «هوشمند» runs the auto order only when you pick it. Home card: connected core (and which core won in Smart), real ping, exit country/IP, server, duration, download/upload. WARP: every endpoint gets a 10–15 s real-data check, the next endpoint is tried, 60 s in all then a clear failure (never stuck «connecting»); scan modes توربو/متعادل/کامل/مخفی/تضمینی in Cloudflare's WARP ranges, IPv4/IPv6/both, MTU 1420, obfuscation levels (default on). Geph is «گپ»: guest sign-in, sign-out/switch account, exit list by country with flag and ping. New: Foxx core (Mozilla's Firefox VPN network through the open-source Arman VPN core): sign in with your own Firefox account in Foxx's panel (BoltX does not solve Mozilla's bot check automatically; on HTTP 406 the core retries through your relay or WARP mode); optional WARP mode; TUN MTU 1280 for Foxx; Foxx log tab.
+            BoltX ${{ env.VERSION_NAME }} build ${{ github.run_number }} — New «رابط کاربری» settings (theme, scale, reduce motion, page animations) and the monochrome «نوآر» design; Noir's home shows the same real data as BoltX's (connected core incl. Smart winner, ping, exit country/IP, server, duration, bytes) and takes the exit flag's colours when connected; Noir quick-connect obeys strict core selection. Foxx: BoltX's own screens — «ورود به حساب Firefox» on Mozilla's real page (you answer any code/CAPTCHA; nothing is solved automatically), accounts (active badge, quota/«حجم نامحدود», priority, on/off, remove), server list with ping + Auto, sign-in route (direct/relay), transport, fragment, ECH, relay URL, IP version, DNS/DoH, Iran routing, and the Foxx core's own WARP (MASQUE via Aether: mode, SNI, endpoint, HTTP/2-3, obfuscation, scan, fingerprint, fragment, IP, MTU, «تست WARP»); a sign-in button on Home when Foxx has no account; HTTP 406 on Mozilla's auth/API now also fails over to your relay. Lantern: «کشور» from Lantern's own server list, «اگر کشور انتخابی وصل نشد» (از من بپرس / کشور دیگر خودکار), «حجم رایگان» from Lantern's data-cap report. WARP: only Cloudflare's WARP ports are scanned (no 8854), every endpoint result is logged (handshake, bytes), a try that hangs is abandoned so the 12 s / 60 s limits always hold. Strict core selection, Geph «گپ» and everything from build.12 kept.
             arm64-v8a: most modern phones. armeabi-v7a: older 32-bit phones. universal: any device.
           files: |
             dist/*.apk

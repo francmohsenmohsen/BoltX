@@ -24,6 +24,15 @@ if ! grep -q 'boltxNoAutoChallenge' "$F"; then
   printf '\n// boltxNoAutoChallenge: set by BoltX\x27s build (no automatic bot-check solving).\nvar boltxNoAutoChallenge = true\n' >> "$F"
 fi
 grep -q 'if boltxNoAutoChallenge' "$F" || { echo "Foxx: could not switch off the automatic challenge solver" >&2; exit 1; }
+# HTTP 406 (Fastly's bot check) on a Mozilla auth/API call made directly now fails over to the user's relay
+# (network.api_relay) the way HTTP 451 / unreachable already did; nothing is solved automatically.
+N="$W/core/internal/service/network.go"
+if ! grep -q 'boltxRelayOn406' "$N"; then
+  perl -0pi -e 's/(\tcase err == nil && resp\.StatusCode == http\.StatusUnavailableForLegalReasons && retryable:\n\t\tresp\.Body\.Close\(\)\n\t\treturn nil, "HTTP 451", fmt\.Errorf\("%s: HTTP 451", req\.URL\.Host\)\n)/$1\tcase err == nil && resp.StatusCode == http.StatusNotAcceptable && retryable && rt == t.direct && boltxRelayOn406:\n\t\t\/\/ BoltX: Fastly bot check (HTTP 406) on the direct way: try the user relay, never solve it here.\n\t\tresp.Body.Close()\n\t\treturn nil, "HTTP 406", fmt.Errorf("%s: HTTP 406 (bot check)", req.URL.Host)\n/' "$N"
+  printf '\n// boltxRelayOn406: set by BoltX\x27s build (HTTP 406 on the direct way fails over to the relay).\nvar boltxRelayOn406 = true\n' >> "$N"
+fi
+grep -q 'rt == t.direct && boltxRelayOn406' "$N" || { echo "Foxx: could not add the 406 relay failover" >&2; exit 1; }
+cp "$ROOT/native/foxx/relay406_test.go" "$W/core/internal/service/boltx_relay406_test.go"
 mkdir -p "$W/core/cmd/boltxfoxx" && cp "$ROOT/native/foxx/main.go" "$W/core/cmd/boltxfoxx/main.go"
 export GOTOOLCHAIN=local GOFLAGS=-mod=mod CGO_ENABLED=1 GOOS=android GOARCH=arm64
 export CC="$TC/aarch64-linux-android29-clang" CXX="$TC/aarch64-linux-android29-clang++"
@@ -33,3 +42,5 @@ mkdir -p "$ROOT/app/src/main/jniLibs/arm64-v8a"
 # Host build of the same launcher for the CI smoke test (linux/amd64; the core/mobile Android files are skipped).
 mkdir -p "$ROOT/.natives/foxx-host"
 ( cd "$W/core" && GOOS=linux GOARCH=amd64 CGO_ENABLED=1 CC=gcc CXX=g++ go build -trimpath -o "$ROOT/.natives/foxx-host/foxx" ./cmd/boltxfoxx )
+# Prove the 406 -> relay failover on the host (real HTTP servers, no Mozilla account).
+( cd "$W/core" && GOOS=linux GOARCH=amd64 CGO_ENABLED=1 CC=gcc CXX=g++ go test -count=1 -run 'TestBoltXRelayOn406' ./internal/service/ )

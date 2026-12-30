@@ -89,4 +89,18 @@ if [ -f app/src/main/jniLibs/arm64-v8a/libfoxx.so ] && [ -f .natives/foxx-host/f
 else
   ( unset GOOS GOARCH GOARM CC CXX; bash native/foxx/build.sh )
 fi
+# ---- Foxx's WARP engine: Aether (AGPL-3.0) as built without Tor/Psiphon by arman-org/Aether for the Arman core,
+#      the same pinned release and SHA-256 the Arman app ships; the Foxx core runs it as libaether.so ----
+AETHER_URL="https://github.com/arman-org/Aether/releases/download/arman-v2.4.0-1/aether-android-arm64-v8a.tar.gz"
+AETHER_SHA="abf96a03b09835538d934de05ce3eda42535f2b0a7441b8f99bc0ad7c854d934"
+if [ -f app/src/main/jniLibs/arm64-v8a/libaether.so ]; then
+  echo "aether already fetched"
+else
+  T="$(mktemp -d)"
+  curl -fsSL --retry 3 -o "$T/a.tgz" "$AETHER_URL"
+  echo "$AETHER_SHA  $T/a.tgz" | sha256sum -c - || { echo "aether: checksum mismatch" >&2; exit 1; }
+  tar -xzf "$T/a.tgz" -C "$T" aether
+  install -D -m 0755 "$T/aether" app/src/main/jniLibs/arm64-v8a/libaether.so
+  rm -rf "$T"
+fi
 ls -la app/src/main/jniLibs/*

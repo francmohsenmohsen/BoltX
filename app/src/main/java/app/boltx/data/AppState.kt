@@ -114,6 +114,13 @@ class AppState(
 
     /** Handles Action rows of the settings sheets (MainActivity). */
     var onCoreAction: ((core: String, key: String) -> Unit)? = null
+    /** BoltX's native Foxx screens, and whether the Foxx core has a Firefox account (Home shows a sign-in button without one). */
+    val foxx = FoxxUi()
+    var foxxHasAccount by mutableStateOf(true)
+    /** Lantern: country code whose servers did not connect while «اگر کشور انتخابی وصل نشد» = «از من بپرس» (shows the prompt). */
+    var lanternPrompt by mutableStateOf<String?>(null)
+    /** Lantern settings for the next connect only (the prompt's «این بار کشور خودکار»); the saved choice stays. */
+    var lanternOnce: Map<String, String> = emptyMap()
 
     init {
         coreStore?.load { loaded -> loaded.forEach { (k, v) -> if (k !in coreSettings) coreSettings[k] = v } }
@@ -154,6 +161,8 @@ class AppState(
     // Live stats (from BoltVpnService when connected; demo values in screenshot tests).
     var livePing by mutableStateOf(0)
     val speedHistory = mutableStateListOf<Float>()
+    /** Latest download rate in bytes/s (display only). */
+    var liveRx by mutableStateOf(0L)
     var exitIp by mutableStateOf<String?>(null)
     /** Exit country reported by the real IP check while connected. */
     var liveCountry by mutableStateOf<String?>(null)
