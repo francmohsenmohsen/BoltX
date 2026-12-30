@@ -97,6 +97,34 @@ class AppearanceTest {
         assertEquals(true, custom.resetNoir().noir.flagColors)
     }
 
+    /** build.14: Noir colour / hero / dock settings and the 8-bit, ASCII and XP designs persist. */
+    @Test fun build14SettingsRoundTrip() {
+        val b14 = custom.copy(
+            design = Design.Ascii,
+            noir = custom.noir.copy(accent = app.boltx.data.NoirAccent.Gold, background = app.boltx.data.NoirBg.Mist, glow = true,
+                hero = NoirHero.Globe, hideDockOnScroll = true, statusIndicator = true),
+            pixel = app.boltx.data.PixelPrefs(towerFlag = false, twinkle = false, flagColors = false),
+            ascii = app.boltx.data.AsciiPrefs(phosphor = app.boltx.data.Phosphor.Amber, scanlines = false, spin = false, flagColors = false),
+            xp = app.boltx.data.XpPrefs(wallpaper = false, marquee = false, flagColors = false),
+        )
+        assertEquals(b14, Appearance.fromMap(b14.toMap()))
+        assertEquals(NoirHero.Flag, NoirPrefs().hero)
+        assertEquals(app.boltx.data.NoirAccent.Ink, NoirPrefs().accent)
+        // the defaults leave Noir's palettes exactly as before
+        val saved = Look.a
+        try {
+            Look.store = null
+            Look.a = Appearance(design = Design.Noir, theme = ThemeMode.Light)
+            assertEquals(Palettes.NoirLight, Look.palette)
+            Look.noir { it.copy(accent = app.boltx.data.NoirAccent.Blue) }
+            assertEquals(androidx.compose.ui.graphics.Color(0xFF2F6BFF), Look.palette.accent)
+            Look.update { it.copy(design = Design.Ascii, ascii = it.ascii.copy(phosphor = app.boltx.data.Phosphor.Amber)) }
+            assertEquals(Palettes.AsciiAmber, Look.palette)
+            Look.update { it.copy(design = Design.Xp) }
+            assertEquals(Palettes.Xp, Look.palette)
+        } finally { Look.a = saved }
+    }
+
     @Test fun resetNoirKeepsGlobalSettings() {
         val r = custom.resetNoir()
         assertEquals(NoirPrefs(), r.noir)

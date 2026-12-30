@@ -19,7 +19,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** Flag colours for the hero plus how far to blend them in (0 = monochrome ink). */
-class HeroTint(val colors: List<Color>, val amount: Float) {
+class HeroTint(val colors: List<Color>, val amount: Float, /** Stripes run top to bottom (Belgium, France, Italy…). */ val vertical: Boolean = false) {
     /** The most saturated colour: the hero's centre dot and glow core. */
     val accent: Color get() = colors.maxBy(::saturation)
     /** Colours ordered most saturated first, for radial gradients. */
@@ -34,7 +34,11 @@ private fun saturation(c: Color): Float {
 
 /** Flag colours readable on [bg]: a colour too close to the background (white on light, black on dark) becomes [ink]. */
 fun flagPalette(code: String?, ink: Color, bg: Color): List<Color>? =
-    FlagColors.of(code)?.map { Color(it) }?.map { if (abs(it.luminance() - bg.luminance()) < 0.12f) ink else it }
+    FlagColors.of(code)?.map { Color(it) }?.map { if (nearlySame(it, bg)) ink else it }
+
+/** Only a colour that is practically the background (black on black, white on white) is swapped; dark blue or red on black stays. */
+private fun nearlySame(a: Color, b: Color): Boolean =
+    abs(a.red - b.red) + abs(a.green - b.green) + abs(a.blue - b.blue) < 0.3f && abs(a.luminance() - b.luminance()) < 0.12f
 
 /** Smoothly blends the hero to [code]'s flag while [active]; back to monochrome otherwise. «کاهش حرکت» snaps. */
 @Composable
@@ -44,5 +48,7 @@ fun rememberHeroTint(code: String?, active: Boolean): HeroTint? {
     val amount by animateFloatAsState(if (target != null) 1f else 0f, if (Look.reduceMotion) snap() else tween(Look.ms(900)), label = "flagTint")
     SideEffect { if (target != null) last.value = target }
     val cs = target ?: last.value
-    return if (cs == null || amount <= 0f) null else HeroTint(cs, amount)
+    val lastCode = remember { mutableStateOf<String?>(null) }
+    SideEffect { if (target != null) lastCode.value = code }
+    return if (cs == null || amount <= 0f) null else HeroTint(cs, amount, FlagColors.vertical(if (target != null) code else lastCode.value))
 }

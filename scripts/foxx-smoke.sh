@@ -46,4 +46,36 @@ echo "stopped on stdin EOF (exit $ec)"
 # The upstream BoltX set is removed again on the next start without one.
 "$BIN" -data "$W/data" -off -socks 127.0.0.1:18850 -clear-upstream-if 127.0.0.1:18899 < /dev/null > "$W/out2.log" 2>&1
 python3 -c "import json,sys;c=json.load(open(sys.argv[1]));assert c['network']['upstream_proxy']=='',c['network']['upstream_proxy'];print('config: BoltX upstream cleared')" "$W/data/config.json" || fail "upstream not cleared"
+# build.14: fixed local ports. With the proxy on and -side-warp, the core's WARP engine takes the first free
+# port of -warp-port..+2 (18853 is held by another program here, so 18854), the private dashboard takes
+# -dashboard, and the side WARP for the ports Mozilla does not connect to starts (Cloudflare reachable from CI is
+# reported, not required).
+AE="$ROOT/.natives/aether-host/aether"
+test -x "$AE" || fail "aether host binary missing"
+python3 -c 'import socket,time;s=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);s.bind(("127.0.0.1",18853));s.listen(1);time.sleep(120)' & BLOCK=$!
+sleep 1
+mkfifo "$W/in3"; sleep 600 > "$W/in3" & HOLD3=$!
+"$BIN" -data "$W/data" -socks 127.0.0.1:18850 -warp-port 18853 -dashboard 127.0.0.1:18856 -warp-engine "$AE" -side-warp < "$W/in3" > "$W/out3.log" 2>&1 & P3=$!
+trap 'kill $P $HOLD $P3 $HOLD3 $BLOCK 2>/dev/null || true' EXIT
+side=""; ready=""
+for i in $(seq 1 90); do
+  kill -0 $P3 2>/dev/null || { cp "$W/out3.log" "$W/out.log"; fail "launcher (side WARP) exited"; }
+  side=$(grep -o '"event":"side_warp","state":"starting"' "$W/out3.log" | head -1)
+  grep -q '"event":"side_warp","state":"ready"' "$W/out3.log" && { ready=1; break; }
+  sleep 0.5
+done
+cp "$W/out3.log" "$W/out.log"
+grep -q '"dashboard":"127.0.0.1:18856"' "$W/out3.log" || fail "dashboard not on BoltX's port 18856"
+grep -q '"detail":"socks=127.0.0.1:18854"' "$W/out3.log" || fail "side WARP did not take the next free port 18854 (18853 held)"
+[ -n "$side" ] || fail "side WARP never started"
+echo "ports: dashboard 127.0.0.1:18856, WARP engine skipped the held 18853 and took 18854; side WARP started"
+if [ -n "$ready" ]; then
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 --socks5-hostname 127.0.0.1:18854 https://www.cloudflare.com/cdn-cgi/trace)
+  echo "side WARP ready; a request through it answered $code"
+else
+  echo "side WARP did not get a tunnel from CI within 45 s (reported, not required)"
+fi
+kill $HOLD3; wait $P3
+grep -qE 'panic:|SIGSEGV|fatal error' "$W/out3.log" && fail "crash"
+kill $BLOCK 2>/dev/null || true
 echo "Foxx smoke test passed"

@@ -15,6 +15,7 @@ import (
 
 	"github.com/armanlife/arman-vpn-client/core/internal/config"
 	"github.com/armanlife/arman-vpn-client/core/internal/service"
+	warpengine "github.com/armanlife/arman-vpn-client/core/internal/warp"
 	"github.com/armanlife/arman-vpn-client/core/mobile"
 )
 
@@ -53,7 +54,14 @@ func main() {
 	listen := flag.String("socks", "127.0.0.1:10850", "local SOCKS5 address")
 	upstream := flag.String("upstream", "-", "upstream SOCKS5 host:port for Mozilla's servers and APIs (\"-\" keeps the config's)")
 	clearIf := flag.String("clear-upstream-if", "", "remove the config's upstream if it is this one")
+	warpPort := flag.Int("warp-port", 0, "first SOCKS5 port of the core's WARP engine (it takes the first free of this and the next two); 0 keeps the core's")
+	dashboard := flag.String("dashboard", "", "private dashboard address when free (\"\" = a free port)")
+	sideWarp := flag.Bool("side-warp", false, "send the ports Mozilla does not connect to through a WARP engine of their own (routing.warp_other_ports)")
 	flag.Parse()
+	if *warpPort > 0 {
+		warpengine.DefaultPort = *warpPort
+	}
+	service.BoltXDashboardListen = *dashboard
 	if err := setListen(*data, *listen, *upstream, *clearIf); err != nil {
 		emit(map[string]any{"event": "error", "msg": "config: " + err.Error()})
 	}
@@ -63,6 +71,12 @@ func main() {
 	if err := mobile.Start(*data, !*off); err != nil {
 		emit(map[string]any{"event": "error", "msg": err.Error()})
 		os.Exit(1)
+	}
+	sideStop := make(chan struct{})
+	if *sideWarp && !*off {
+		go service.BoltXRunSideWarp(sideStop, func(state, detail string) {
+			emit(map[string]any{"event": "side_warp", "state": state, "detail": detail})
+		})
 	}
 	stop := make(chan struct{}, 1)
 	go func() {
@@ -82,9 +96,11 @@ func main() {
 	for {
 		select {
 		case <-stop:
+			close(sideStop)
 			mobile.Stop()
 			return
 		case <-sig:
+			close(sideStop)
 			mobile.Stop()
 			return
 		case <-t.C:

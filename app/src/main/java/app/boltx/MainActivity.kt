@@ -143,6 +143,7 @@ class MainActivity : ComponentActivity() {
         Plan.lanternShipped = File(applicationInfo.nativeLibraryDir, "libboltxlantern.so").exists()
         Plan.gephShipped = File(applicationInfo.nativeLibraryDir, "libgeph5.so").exists()
         Plan.foxxShipped = File(applicationInfo.nativeLibraryDir, "libfoxx.so").exists()
+        Plan.aetherShipped = File(applicationInfo.nativeLibraryDir, "libaether.so").exists()
         val state = vm.state
         state.engine = object : Engine {
             override fun connect(coreId: String) = startVpn(coreId)
@@ -240,14 +241,16 @@ class MainActivity : ComponentActivity() {
         val infoKey = if (signUpOnly) "geph/guestLogin" else "geph/refreshServers"
         gephBusy = Thread {
             val g = Geph(this)
+            // Geph's control port for the settings sheet: its own range, never a port another core uses.
+            val gephCtl = runCatching { app.boltx.vpn.Ports.pick(app.boltx.vpn.Ports.GEPH_SETTINGS) }.getOrDefault(app.boltx.vpn.Ports.GEPH_SETTINGS.default)
             val show: (String) -> Unit = { msg -> runOnUiThread { state.coreInfo[infoKey] = msg.removePrefix("Geph · ") } }
             val r = runCatching {
                 if (signUpOnly) {
                     val had = g.hasAccount
-                    g.ensureAccount(10851, show)
+                    g.ensureAccount(gephCtl, show)
                     VpnBus.log("geph", if (had) "guest sign-in: saved account kept" else "guest sign-in: free account created")
-                    runCatching { g.refreshExits(10851, show) }.onFailure { VpnBus.log("geph", "exit list: ${it.message}") }
-                } else g.refreshExits(10851, show)
+                    runCatching { g.refreshExits(gephCtl, show) }.onFailure { VpnBus.log("geph", "exit list: ${it.message}") }
+                } else g.refreshExits(gephCtl, show)
             }
             r.onFailure { VpnBus.log("geph", (if (signUpOnly) "guest sign-in: " else "exit list: ") + it.message) }
             gephBusy = null
@@ -267,6 +270,9 @@ class MainActivity : ComponentActivity() {
         when ("$core/$key") {
             "warp/forgetRoutes" -> LearnedRoutes(this).clear("warp")
             "lantern/resetLantern" -> Lantern(this).resetAccount()
+            "aether/resetAether" -> if (VpnBus.status.value.coreId == "aether" && VpnBus.status.value.state != app.boltx.data.ConnState.Idle) {
+                vm.state.notice = if (vm.state.lang == Lang.FA) "اول قطع کنید" else "Disconnect first"
+            } else { app.boltx.vpn.Aether(this).reset(); VpnBus.log("aether", "identity cleared; a new one is registered on the next connect") }
             "geph/_open" -> if (Plan.gephShipped && Geph(this).hasAccount && !Geph(this).hasExits) gephRefresh()
             "geph/refreshServers" -> gephRefresh()
             "geph/guestLogin" -> gephRefresh(signUpOnly = true)
@@ -278,8 +284,14 @@ class MainActivity : ComponentActivity() {
         refreshCoreInfo()
     }
 
+    private var lastConnect = "" to 0L
+
     private fun startVpn(coreId: String) {
         val state = vm.state
+        // Debounce: a second tap on the same core while it is starting does nothing (the service is single-flight too).
+        val now = System.currentTimeMillis()
+        if (state.conn == ConnState.Connecting && lastConnect.first == coreId && now - lastConnect.second < 3000) return
+        lastConnect = coreId to now
         when (val r = Plan.build(state, coreId)) {
             is Plan.Result.Problem -> {
                 state.notice = if (state.lang == Lang.FA) r.fa else r.en
@@ -357,7 +369,7 @@ class MainActivity : ComponentActivity() {
 
     /** Full JSON config (balancers, loopback hops) run on its own SOCKS port; the time of a generate_204 through it. */
     private fun jsonDelay(raw: String, tuning: app.boltx.vpn.XrayTuning, budgetMs: Long): Long {
-        val port = 10900 + (jsonPort.getAndIncrement() % 50)
+        val port = app.boltx.vpn.Ports.XRAY_TEST.first + (jsonPort.getAndIncrement() % app.boltx.vpn.Ports.XRAY_TEST.size)
         val ctl = libv2ray.Libv2ray.newCoreController(object : libv2ray.CoreCallbackHandler {
             override fun startup(): Long = 0
             override fun shutdown(): Long = 0

@@ -32,6 +32,31 @@ if ! grep -q 'boltxRelayOn406' "$N"; then
   printf '\n// boltxRelayOn406: set by BoltX\x27s build (HTTP 406 on the direct way fails over to the relay).\nvar boltxRelayOn406 = true\n' >> "$N"
 fi
 grep -q 'rt == t.direct && boltxRelayOn406' "$N" || { echo "Foxx: could not add the 406 relay failover" >&2; exit 1; }
+# BoltX build.14: fixed local ports. The core's WARP engine takes BoltX's Foxx WARP range (its first free port of
+# DefaultPort..DefaultPort+2, set by the launcher's -warp-port) instead of 10830, which Geph used; the private
+# dashboard takes BoltX's dashboard port when it is free.
+WG="$W/core/internal/warp/warp.go"
+if ! grep -q 'boltx: DefaultPort is a var' "$WG"; then
+  perl -0pi -e 's/const DefaultPort = 10830\n/var DefaultPort = 10830 \/\/ boltx: DefaultPort is a var (set by BoltX\x27s launcher)\n/' "$WG"
+  perl -0pi -e 's/for _, addr := range \[\]string\{fmt\.Sprintf\("127\.0\.0\.1:%d", DefaultPort\), "127\.0\.0\.1:0"\}/for _, addr := range []string{fmt.Sprintf("127.0.0.1:%d", DefaultPort), fmt.Sprintf("127.0.0.1:%d", DefaultPort+1), fmt.Sprintf("127.0.0.1:%d", DefaultPort+2), "127.0.0.1:0"}/' "$WG"
+fi
+grep -q 'boltx: DefaultPort is a var' "$WG" && grep -q 'DefaultPort+2' "$WG" || { echo "Foxx: could not patch the WARP engine port" >&2; exit 1; }
+D="$W/core/internal/service/daemon.go"
+grep -q 'boltxDashboardListen()' "$D" || perl -0pi -e 's/(\t\tif d\.privateDashboard \{\n\t\t\tlisten = )"127\.0\.0\.1:0"/$1boltxDashboardListen()/' "$D"
+grep -q 'listen = boltxDashboardListen()' "$D" || { echo "Foxx: could not patch the dashboard port" >&2; exit 1; }
+# BoltX build.14: the ports Mozilla's proxy does not connect to (853 DoT, 5222 XMPP, 8883 MQTT, ...) go through a
+# WARP engine of their own while the core's WARP does not carry the connections (routing.warp_other_ports).
+R="$W/core/internal/proxy/route.go"
+grep -q 'dial := boltxOtherDial()' "$R" || perl -0pi -e 's/(port == DNSPort \|\| Carried\(host, port\) \|\| warpOtherPortsOff\.Load\(\) \{\n\t\treturn nil, false, nil\n\t\}\n)\tdial := warpDial\.Load\(\)\n/$1\tdial := boltxOtherDial()\n/' "$R"
+grep -q 'dial := boltxOtherDial()' "$R" || { echo "Foxx: could not patch the other-port route" >&2; exit 1; }
+U="$W/core/internal/proxy/udp.go"
+if ! grep -q 'boltxSideUDPFor(port)' "$U"; then
+  perl -0pi -e 's/(\n\t\/\/ Through WARP while it carries the connections: what the WARP rules)/\n\tif open := boltxSideUDPFor(port); open != nil {\n\t\tctx, cancel := context.WithTimeout(context.Background(), warpTunnelTimeout)\n\t\tdefer cancel()\n\t\ttunnel, err := (*open)(ctx, authority)\n\t\tif err != nil {\n\t\t\treturn nil, &WarpError{err}\n\t\t}\n\t\tlogx.Debug("route WARP (BoltX other ports) target=%s udp", logx.Target(authority))\n\t\treturn countedUDPTunnel{UDPTunnel: tunnel, up: &o.meter.up, down: &o.meter.down, route: RouteWarp}, nil\n\t}$1/' "$U"
+fi
+grep -q 'boltxSideUDPFor(port)' "$U" || { echo "Foxx: could not patch the other-port UDP route" >&2; exit 1; }
+cp "$ROOT/native/foxx/boltx_side_proxy.go" "$W/core/internal/proxy/boltx_side.go"
+cp "$ROOT/native/foxx/boltx_side_test.go" "$W/core/internal/proxy/boltx_side_test.go"
+cp "$ROOT/native/foxx/boltx_side_service.go" "$W/core/internal/service/boltx_side.go"
 cp "$ROOT/native/foxx/relay406_test.go" "$W/core/internal/service/boltx_relay406_test.go"
 mkdir -p "$W/core/cmd/boltxfoxx" && cp "$ROOT/native/foxx/main.go" "$W/core/cmd/boltxfoxx/main.go"
 export GOTOOLCHAIN=local GOFLAGS=-mod=mod CGO_ENABLED=1 GOOS=android GOARCH=arm64
@@ -44,3 +69,5 @@ mkdir -p "$ROOT/.natives/foxx-host"
 ( cd "$W/core" && GOOS=linux GOARCH=amd64 CGO_ENABLED=1 CC=gcc CXX=g++ go build -trimpath -o "$ROOT/.natives/foxx-host/foxx" ./cmd/boltxfoxx )
 # Prove the 406 -> relay failover on the host (real HTTP servers, no Mozilla account).
 ( cd "$W/core" && GOOS=linux GOARCH=amd64 CGO_ENABLED=1 CC=gcc CXX=g++ go test -count=1 -run 'TestBoltXRelayOn406' ./internal/service/ )
+# Prove the routing of the ports Mozilla does not connect to (side WARP / core WARP / none) on the host.
+( cd "$W/core" && GOOS=linux GOARCH=amd64 CGO_ENABLED=1 CC=gcc CXX=g++ go test -count=1 -run 'TestBoltXOtherPortRoute' ./internal/proxy/ )

@@ -13,8 +13,14 @@ import kotlinx.coroutines.launch
 /** «رابط کاربری» settings: purely visual, never read by the VPN engines. */
 enum class ThemeMode { Dark, Light, System }
 enum class PageAnim { Rise, Fade, Slide, Zoom, None }
-enum class Design { BoltX, Noir }
-enum class NoirHero { Simple, Glow, Tunnel }
+/** Whole-app designs. 8-bit, ASCII and XP use Noir's layout (pill dock) with their own Home, colours and settings. */
+enum class Design { BoltX, Noir, Pixel, Ascii, Xp }
+enum class NoirHero { Flag, Globe, Simple, Glow, Tunnel }
+/** Noir «رنگ اصلی»: Ink = black on light / white on dark; Rainbow = the exit flag's colour while connected, else a slow hue. */
+enum class NoirAccent(val argb: Long) { Ink(0L), Blue(0xFF2F6BFF), Orange(0xFFFF7A1A), Pink(0xFFFF4F9A), Purple(0xFF8B5CF6), Green(0xFF1DB954), Gold(0xFFD4A017), Rainbow(0L) }
+/** Noir «پس‌زمینه». */
+enum class NoirBg { White, Paper, Mist }
+enum class Phosphor { Green, Amber }
 enum class ExitBoard { Flip, Plain }
 enum class ConnectStyle { Pill, Ring, Slide }
 enum class HomeBlock { Exit, Speed, Quick, Plan }
@@ -24,7 +30,13 @@ enum class Digits { Tabular, Proportional }
 
 data class NoirPrefs(
     val radius: Int = 26,
-    val hero: NoirHero = NoirHero.Glow,
+    /** «رنگ اصلی». */
+    val accent: NoirAccent = NoirAccent.Ink,
+    /** «پس‌زمینه»: white / paper / mist (dark mode: black / warm / cool). */
+    val background: NoirBg = NoirBg.White,
+    /** «درخشش»: soft accent glow around the dock and the connect button. */
+    val glow: Boolean = false,
+    val hero: NoirHero = NoirHero.Flag,
     val stars: Boolean = false,
     val connectGlow: Boolean = true,
     /** «رنگ پرچم هنگام اتصال»: hero takes the exit country's flag colours while connected. */
@@ -35,6 +47,10 @@ data class NoirPrefs(
     val hidden: Set<HomeBlock> = emptySet(),
     val dockGlass: Boolean = true,
     val dockBlur: Int = 50,
+    /** «پنهان شدن هنگام اسکرول»: the dock hides while scrolling down, comes back on scrolling up. */
+    val hideDockOnScroll: Boolean = false,
+    /** «نشانگر وضعیت»: connection status shown above the dock. */
+    val statusIndicator: Boolean = false,
     val rowFlag: Boolean = true,
     val rowSignal: Boolean = true,
     val rowPing: Boolean = true,
@@ -48,6 +64,37 @@ data class NoirPrefs(
     val haptics: Boolean = true,
 )
 
+/** «۸ بیتی» settings. */
+data class PixelPrefs(
+    /** The exit country's flag waves on the tower while connected. */
+    val towerFlag: Boolean = true,
+    /** Twinkling stars and lit windows in the night city. */
+    val twinkle: Boolean = true,
+    /** The sky glow takes the exit flag's colours while connected. */
+    val flagColors: Boolean = true,
+)
+
+/** «اسکی» settings. */
+data class AsciiPrefs(
+    val phosphor: Phosphor = Phosphor.Green,
+    /** CRT scan lines over the screen. */
+    val scanlines: Boolean = true,
+    /** The ASCII globe turns. */
+    val spin: Boolean = true,
+    /** The globe's land takes the exit flag's colours while connected. */
+    val flagColors: Boolean = true,
+)
+
+/** «ایکس‌پی» settings. */
+data class XpPrefs(
+    /** Green-hill desktop wallpaper behind the window on Home. */
+    val wallpaper: Boolean = true,
+    /** The connecting progress bar runs its block animation. */
+    val marquee: Boolean = true,
+    /** The progress bar and title bar take the exit flag's colours while connected. */
+    val flagColors: Boolean = true,
+)
+
 data class Appearance(
     val theme: ThemeMode = ThemeMode.Dark,
     /** Percent, 50..200. */
@@ -58,6 +105,9 @@ data class Appearance(
     val animSpeed: Float = 1f,
     val design: Design = Design.BoltX,
     val noir: NoirPrefs = NoirPrefs(),
+    val pixel: PixelPrefs = PixelPrefs(),
+    val ascii: AsciiPrefs = AsciiPrefs(),
+    val xp: XpPrefs = XpPrefs(),
 ) {
     fun resetNoir() = copy(noir = NoirPrefs())
 
@@ -66,6 +116,11 @@ data class Appearance(
         put("pageAnim", pageAnim.name); put("animSpeed", animSpeed.toString()); put("design", design.name)
         val n = noir
         put("noir.radius", n.radius.toString()); put("noir.hero", n.hero.name); put("noir.stars", n.stars.toString())
+        put("noir.accent", n.accent.name); put("noir.background", n.background.name); put("noir.glow", n.glow.toString())
+        put("noir.hideDockOnScroll", n.hideDockOnScroll.toString()); put("noir.statusIndicator", n.statusIndicator.toString())
+        put("pixel.towerFlag", pixel.towerFlag.toString()); put("pixel.twinkle", pixel.twinkle.toString()); put("pixel.flagColors", pixel.flagColors.toString())
+        put("ascii.phosphor", ascii.phosphor.name); put("ascii.scanlines", ascii.scanlines.toString()); put("ascii.spin", ascii.spin.toString()); put("ascii.flagColors", ascii.flagColors.toString())
+        put("xp.wallpaper", xp.wallpaper.toString()); put("xp.marquee", xp.marquee.toString()); put("xp.flagColors", xp.flagColors.toString())
         put("noir.connectGlow", n.connectGlow.toString()); put("noir.flagColors", n.flagColors.toString()); put("noir.exitBoard", n.exitBoard.name); put("noir.connect", n.connect.name)
         put("noir.blocks", n.blocks.joinToString(",") { it.name }); put("noir.hidden", n.hidden.joinToString(",") { it.name })
         put("noir.dockGlass", n.dockGlass.toString()); put("noir.dockBlur", n.dockBlur.toString())
@@ -112,8 +167,16 @@ data class Appearance(
                 pageAnim = e("pageAnim", PageAnim.values(), d.pageAnim),
                 animSpeed = clampSpeed(m["animSpeed"]?.toFloatOrNull() ?: d.animSpeed),
                 design = e("design", Design.values(), d.design),
+                pixel = PixelPrefs(b("pixel.towerFlag", true), b("pixel.twinkle", true), b("pixel.flagColors", true)),
+                ascii = AsciiPrefs(e("ascii.phosphor", Phosphor.values(), Phosphor.Green), b("ascii.scanlines", true), b("ascii.spin", true), b("ascii.flagColors", true)),
+                xp = XpPrefs(b("xp.wallpaper", true), b("xp.marquee", true), b("xp.flagColors", true)),
                 noir = NoirPrefs(
                     radius = i("noir.radius", dn.radius).coerceIn(0, RADIUS_MAX),
+                    accent = e("noir.accent", NoirAccent.values(), dn.accent),
+                    background = e("noir.background", NoirBg.values(), dn.background),
+                    glow = b("noir.glow", dn.glow),
+                    hideDockOnScroll = b("noir.hideDockOnScroll", dn.hideDockOnScroll),
+                    statusIndicator = b("noir.statusIndicator", dn.statusIndicator),
                     hero = e("noir.hero", NoirHero.values(), dn.hero),
                     stars = b("noir.stars", dn.stars),
                     connectGlow = b("noir.connectGlow", dn.connectGlow),

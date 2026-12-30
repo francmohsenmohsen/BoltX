@@ -48,7 +48,7 @@ object VpnBus {
     /** Which log a line's tag belongs to. */
     fun channelOf(tag: String): Channel = when (tag.lowercase()) {
         "xray", "xray-log", "delay" -> Channel.XRAY
-        "warp", "usque", "masque" -> Channel.WARP
+        "warp", "usque", "masque", "aether" -> Channel.WARP
         "lantern" -> Channel.LANTERN
         "geph" -> Channel.GEPH
         "foxx" -> Channel.FOXX

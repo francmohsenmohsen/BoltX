@@ -45,7 +45,8 @@ jobs:
             app/src/main/jniLibs
             .natives/geph5-host
             .natives/foxx-host
-          key: natives-v2-${{ hashFiles('scripts/fetch-natives.sh', 'native/**') }}
+            .natives/aether-host
+          key: natives-v3-${{ hashFiles('scripts/fetch-natives.sh', 'native/**') }}
 
       - name: Fetch / build native cores (Xray AAR, hev-socks5-tunnel, usque, Lantern, Geph5, Foxx)
         run: scripts/fetch-natives.sh
@@ -60,7 +61,8 @@ jobs:
             app/src/main/jniLibs
             .natives/geph5-host
             .natives/foxx-host
-          key: natives-v2-${{ hashFiles('scripts/fetch-natives.sh', 'native/**') }}
+            .natives/aether-host
+          key: natives-v3-${{ hashFiles('scripts/fetch-natives.sh', 'native/**') }}
 
       - name: Release signing from secrets
         env:
@@ -82,7 +84,7 @@ jobs:
           fi
 
       - name: Unit tests (link parser, Xray config, X25519)
-        run: gradle --no-daemon :app:testDebugUnitTest --tests 'app.boltx.XrayLinkParserTest' --tests 'app.boltx.XrayConfigTest' --tests 'app.boltx.XrayJsonTest' --tests 'app.boltx.ScannerTest' --tests 'app.boltx.GephConfigTest' --tests 'app.boltx.CoreSelectionTest' --tests 'app.boltx.WarpEndpointTest' --tests 'app.boltx.AppearanceTest'
+        run: gradle --no-daemon :app:testDebugUnitTest --tests 'app.boltx.XrayLinkParserTest' --tests 'app.boltx.XrayConfigTest' --tests 'app.boltx.XrayJsonTest' --tests 'app.boltx.ScannerTest' --tests 'app.boltx.GephConfigTest' --tests 'app.boltx.CoreSelectionTest' --tests 'app.boltx.WarpEndpointTest' --tests 'app.boltx.AppearanceTest' --tests 'app.boltx.CoreHealthTest' --tests 'app.boltx.FoxxRoutingTest' --tests 'app.boltx.AetherTest'
 
       - name: Xray end-to-end (generated configs run in the shipped Patt core, real traffic through them)
         run: scripts/xray-e2e.sh
@@ -90,8 +92,11 @@ jobs:
       - name: Geph5 smoke test (generated config in the pinned geph5-client; crash = fail)
         run: scripts/geph-smoke.sh
 
-      - name: Foxx smoke test (Arman core launcher starts, panel answers its local token; crash = fail)
+      - name: Foxx smoke test (launcher, panel token, fixed ports, side WARP for non-web ports; crash = fail)
         run: scripts/foxx-smoke.sh
+
+      - name: Aether «اتر» smoke test (BoltX's command lines on the same Aether release; usage error / crash = fail)
+        run: scripts/aether-smoke.sh
 
       - name: Assemble release
         run: gradle --no-daemon :app:assembleRelease

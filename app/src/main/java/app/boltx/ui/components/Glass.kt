@@ -61,8 +61,18 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntSize
 
 /** Card corners: BoltX 20dp; Noir uses «گردی گوشه‌ها». */
-val CardShape: RoundedCornerShape get() = RoundedCornerShape(if (Look.isNoir) Look.n.radius.dp else 20.dp)
-val RowShape: RoundedCornerShape get() = RoundedCornerShape(if (Look.isNoir) (Look.n.radius * 0.7f).dp else 16.dp)
+val CardShape: RoundedCornerShape get() = RoundedCornerShape(when (Look.a.design) {
+    app.boltx.data.Design.Noir -> Look.n.radius.dp
+    app.boltx.data.Design.Pixel, app.boltx.data.Design.Ascii -> 0.dp
+    app.boltx.data.Design.Xp -> 6.dp
+    app.boltx.data.Design.BoltX -> 20.dp
+})
+val RowShape: RoundedCornerShape get() = RoundedCornerShape(when (Look.a.design) {
+    app.boltx.data.Design.Noir -> (Look.n.radius * 0.7f).dp
+    app.boltx.data.Design.Pixel, app.boltx.data.Design.Ascii -> 0.dp
+    app.boltx.data.Design.Xp -> 4.dp
+    app.boltx.data.Design.BoltX -> 16.dp
+})
 
 /** Haptic tick when Noir's «لرزش» is on. */
 @Composable
@@ -150,7 +160,7 @@ fun Glass(
             }
             .clip(shape)
             .background(
-                if (Look.isNoir || !Look.dark) {
+                if (Look.isNoirFamily || !Look.dark) {
                     Brush.verticalGradient(listOf(BX.GlassTop, BX.GlassBottom))
                 } else {
                     Brush.verticalGradient(

@@ -25,7 +25,7 @@ jobs:
       - name: Fetch Xray AAR (compile only)
         run: scripts/fetch-natives.sh --aar
       - name: Render tabs (Robolectric + Roborazzi)
-        run: gradle --no-daemon :app:testDebugUnitTest --tests 'app.boltx.ScreenshotTest' --tests 'app.boltx.AppearanceTest' -Proborazzi.test.record=true
+        run: gradle --no-daemon :app:testDebugUnitTest --tests 'app.boltx.ScreenshotTest' --tests 'app.boltx.AppearanceTest' --tests 'app.boltx.Build14ScreenshotTest' -Proborazzi.test.record=true
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4

@@ -59,6 +59,8 @@ data class FoxxSettings(
     val ipVersion: String = "auto",        // proxy.ip_version: auto | ipv4 | ipv6 | dual | ipv6_first
     val dns: String = "",                  // dns.servers (one per line)
     val iranRouting: Boolean = true,       // routing.enabled (+ routing.region ir)
+    /** routing.warp_other_ports: TCP/UDP to ports Mozilla's proxy refuses (853 DoT, 5222, 8883, …) go through WARP. */
+    val warpOtherPorts: Boolean = true,
     // The core's own WARP (Cloudflare MASQUE through the Aether engine), for reaching Mozilla
     val warpMode: String = "auto",         // network.warp_enabled / warp_always / warp_only: auto | always | only | off
     val warpSni: String = "",              // network.warp_sni ("" = automatic)
@@ -84,6 +86,7 @@ data class FoxxSettings(
         val servers = dns.lines().map { it.trim() }.filter { it.isNotEmpty() }
         if (servers.isNotEmpty()) dnsJ.put("servers", JSONArray(servers))
         routing.put("enabled", iranRouting)
+        routing.put("warp_other_ports", warpOtherPorts)
         if (iranRouting && routing.optString("region").isBlank()) routing.put("region", "ir")
         when (warpMode) {
             "always" -> net.put("warp_enabled", true).put("warp_always", true).put("warp_only", false)
@@ -118,6 +121,7 @@ data class FoxxSettings(
                 ipVersion = proxy.optString("ip_version").ifBlank { "auto" },
                 dns = List(dnsA.length()) { dnsA.optString(it) }.joinToString("\n"),
                 iranRouting = routing.optBoolean("enabled"),
+                warpOtherPorts = routing.optBoolean("warp_other_ports", true),
                 warpMode = mode, warpSni = net.optString("warp_sni"), warpEndpoint = net.optString("warp_endpoint"),
                 warpTransport = net.optString("warp_transport"), warpNoize = net.optString("warp_noize"),
                 warpScan = net.optString("warp_scan"), warpFingerprint = net.optString("warp_fingerprint"),

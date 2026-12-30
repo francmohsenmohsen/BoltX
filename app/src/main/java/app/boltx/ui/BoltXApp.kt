@@ -91,6 +91,8 @@ import app.boltx.ui.theme.T
 import app.boltx.ui.theme.Vazirmatn
 import app.boltx.ui.xray.XrayScreen
 import kotlin.math.sin
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.runtime.LaunchedEffect
 
 enum class Tab(val key: String, val icon: ImageVector) {
     Home("tab_home", Icons.Rounded.Home),
@@ -128,10 +130,32 @@ fun BoltXApp(
 
     CompositionLocalProvider(LocalLang provides state.lang, LocalLayoutDirection provides dir) {
         val time by rememberClock()
-        val noir = Look.isNoir
+        val noir = Look.isNoirFamily
+        val design = Look.a.design
+        // Noir «رنگین‌کمان/پویا»: the exit flag's colour while connected, otherwise a hue that turns every few seconds.
+        if (design == app.boltx.data.Design.Noir && Look.n.accent == app.boltx.data.NoirAccent.Rainbow) {
+            val flag = app.boltx.ui.noir.flagPalette(if (state.conn == ConnState.Connected) state.shownCountry else null, BX.Text, BX.Midnight)
+            val hueStep = (time / 3f).toInt()
+            LaunchedEffect(flag, hueStep) {
+                Look.dynamicAccent = flag?.maxByOrNull { c -> val mx = maxOf(c.red, c.green, c.blue); val mn = minOf(c.red, c.green, c.blue); if (mx <= 0f) 0f else (mx - mn) / mx }
+                    ?: Color.hsv((hueStep * 47f) % 360f, 0.75f, 0.95f)
+            }
+        }
+        var dockShown by remember { mutableStateOf(true) }
+        val hideOnScroll = design == app.boltx.data.Design.Noir && Look.n.hideDockOnScroll
+        LaunchedEffect(hideOnScroll, tab) { dockShown = true }
+        val scrollWatch = remember {
+            object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                    if (available.y < -6f) dockShown = false else if (available.y > 6f) dockShown = true
+                    return androidx.compose.ui.geometry.Offset.Zero
+                }
+            }
+        }
         Box(Modifier.fillMaxSize().background(BX.Midnight)) {
             if (noir) {
-                if (Look.n.stars) NoirStars(time)
+                // «ستاره‌ها» belong to the tunnel and globe views only.
+                if (design == app.boltx.data.Design.Noir && Look.n.stars && Look.n.hero in setOf(app.boltx.data.NoirHero.Tunnel, app.boltx.data.NoirHero.Globe)) NoirStars(time)
             } else {
                 Aurora(time, strong = tab != Tab.Home)
             }
@@ -150,15 +174,17 @@ fun BoltXApp(
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 AnimatedContent(
                     targetState = tab,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).then(if (hideOnScroll) Modifier.nestedScroll(scrollWatch) else Modifier),
                     transitionSpec = { pageTransition(Look.a.pageAnim, targetState.ordinal > initialState.ordinal, dir == LayoutDirection.Rtl) },
                     label = "tabs",
                 ) { t ->
                     when (t) {
-                        Tab.Home -> if (noir) {
-                            NoirHomeScreen(state, time, onOpenProtocols = { tab = Tab.Protocols }, onOpenXray = { tab = Tab.Xray })
-                        } else {
-                            HomeScreen(state, onOpenProtocols = { tab = Tab.Protocols }, onOpenXray = { tab = Tab.Xray })
+                        Tab.Home -> when (design) {
+                            app.boltx.data.Design.Noir -> NoirHomeScreen(state, time, onOpenProtocols = { tab = Tab.Protocols }, onOpenXray = { tab = Tab.Xray })
+                            app.boltx.data.Design.Pixel -> app.boltx.ui.designs.PixelHome(state, time) { tab = Tab.Protocols }
+                            app.boltx.data.Design.Ascii -> app.boltx.ui.designs.AsciiHome(state, time) { tab = Tab.Protocols }
+                            app.boltx.data.Design.Xp -> app.boltx.ui.designs.XpHome(state, time) { tab = Tab.Protocols }
+                            app.boltx.data.Design.BoltX -> HomeScreen(state, onOpenProtocols = { tab = Tab.Protocols }, onOpenXray = { tab = Tab.Xray })
                         }
                         Tab.Protocols -> ProtocolsScreen(state) { id ->
                             state.selectCore(id)
@@ -169,7 +195,12 @@ fun BoltXApp(
                         Tab.Settings -> SettingsScreen(state, platform, onOpenLogs = { logs = true }, initiallyAdvanced = settingsAdvancedOpen, initiallyAppearance = appearanceOpen)
                     }
                 }
-                if (noir) NoirDock(tab) { tab = it } else BottomBar(tab) { tab = it }
+                if (design == app.boltx.data.Design.Noir && Look.n.statusIndicator) StatusIndicator(state)
+                if (noir) {
+                    AnimatedVisibility(!hideOnScroll || dockShown, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
+                        NoirDock(tab) { tab = it }
+                    }
+                } else BottomBar(tab) { tab = it }
             }
 
             BackHandler(enabled = logs) { logs = false }
@@ -286,17 +317,48 @@ private fun Aurora(time: Float, strong: Boolean) {
     }
 }
 
+/** Noir «نشانگر وضعیت»: the connection's state (and core) in a small pill above the dock. */
+@Composable
+private fun StatusIndicator(state: AppState) {
+    val fa = state.lang == Lang.FA
+    val (txt, col) = when (state.conn) {
+        ConnState.Connected -> (if (fa) "متصل" else "Connected") to BX.Turquoise
+        ConnState.Connecting -> (if (fa) "در حال اتصال" else "Connecting") to BX.Muted
+        ConnState.Idle -> (if (fa) "قطع" else "Disconnected") to BX.Faint
+    }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier.clip(CircleShape).background(BX.Midnight2).border(1.dp, BX.Stroke, CircleShape).padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(col))
+            Spacer(Modifier.width(8.dp))
+            val core = if (state.conn == ConnState.Connected) app.boltx.ui.home.connectedTitle(state, fa) else null
+            T(listOfNotNull(txt, core).joinToString(" · "), size = 12.sp, weight = FontWeight.Medium, maxLines = 1)
+        }
+    }
+}
+
 /** Noir pill dock: icons only, the current tab in a solid pill. «داک»: frosted (translucent) fill and its strength. */
 @Composable
 private fun NoirDock(current: Tab, onSelect: (Tab) -> Unit) {
     val n = Look.n
-    val fillAlpha = if (n.dockGlass) 1f - 0.8f * (n.dockBlur / 100f) else 1f
+    val noirOnly = Look.isNoir
+    val fillAlpha = if (noirOnly && n.dockGlass) 1f - 0.8f * (n.dockBlur / 100f) else 1f
+    // 8-bit and ASCII: square dock; XP: a taskbar-like rounded bar; Noir: its pill.
+    val dockShape = when (Look.a.design) {
+        app.boltx.data.Design.Pixel, app.boltx.data.Design.Ascii -> RoundedCornerShape(0.dp)
+        app.boltx.data.Design.Xp -> RoundedCornerShape(8.dp)
+        else -> CircleShape
+    }
+    val glow = noirOnly && n.glow
     Box(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).height(66.dp)
-            .shadow(if (n.dockGlass) 0.dp else 10.dp, CircleShape, clip = false)
-            .clip(CircleShape)
+            .shadow(if (glow) 18.dp else if (noirOnly && n.dockGlass) 0.dp else 10.dp, dockShape, clip = false,
+                ambientColor = if (glow) BX.Turquoise else Color.Black, spotColor = if (glow) BX.Turquoise else Color.Black)
+            .clip(dockShape)
             .background(BX.Midnight2.copy(alpha = fillAlpha))
-            .border(1.dp, if (n.dockGlass) BX.Text.copy(alpha = 0.10f + 0.12f * n.dockBlur / 100f) else BX.Stroke, CircleShape)
+            .border(1.dp, if (noirOnly && n.dockGlass) BX.Text.copy(alpha = 0.10f + 0.12f * n.dockBlur / 100f) else BX.Stroke, dockShape)
             .padding(6.dp),
     ) {
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
@@ -305,7 +367,7 @@ private fun NoirDock(current: Tab, onSelect: (Tab) -> Unit) {
                 val bg by animateColorAsState(if (sel) BX.Turquoise else Color.Transparent, tween(Look.ms(220)), label = "dockbg")
                 val tint by animateColorAsState(if (sel) BX.OnAccent else BX.Muted, tween(Look.ms(220)), label = "docktint")
                 Box(
-                    Modifier.weight(if (sel) 1.4f else 1f).fillMaxHeight().clip(CircleShape).background(bg).pressable { onSelect(t) },
+                    Modifier.weight(if (sel) 1.4f else 1f).fillMaxHeight().clip(dockShape).background(bg).pressable { onSelect(t) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(t.icon, s(t.key), tint = tint, modifier = Modifier.size(24.dp))

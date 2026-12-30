@@ -24,8 +24,9 @@ class FoxxApi(private val ctx: Context) {
     /** Starts the core for settings when it is not running (proxy off unless the VPN is using Foxx). */
     fun ensureCore() {
         val st = VpnBus.status.value
-        val foxxConnected = st.coreId == "mozilla" && st.state != ConnState.Idle
-        if (foxxConnected && Foxx.alive) return
+        // While the VPN connects or runs with Foxx, the VPN owns the core: the screens never start a second one
+        // (build.13 started it twice within seconds: once here with the proxy off, once for the VPN).
+        if (st.coreId == "mozilla" && st.state != ConnState.Idle) return
         if (!Foxx.alive) {
             VpnBus.log("foxx", "starting the Foxx core for sign-in / settings (proxy off)")
             Foxx.ensure(ctx, false, "")
