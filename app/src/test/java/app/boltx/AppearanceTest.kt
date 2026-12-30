@@ -37,7 +37,7 @@ class AppearanceTest {
     private val custom = Appearance(
         theme = ThemeMode.Light, scale = 137, reduceMotion = true, pageAnim = PageAnim.Zoom, animSpeed = 1.5f, design = Design.Noir,
         noir = NoirPrefs(
-            radius = 8, hero = NoirHero.Tunnel, stars = true, connectGlow = false, exitBoard = ExitBoard.Plain, connect = ConnectStyle.Slide,
+            radius = 8, hero = NoirHero.Tunnel, stars = true, connectGlow = false, flagColors = false, exitBoard = ExitBoard.Plain, connect = ConnectStyle.Slide,
             blocks = listOf(HomeBlock.Plan, HomeBlock.Quick, HomeBlock.Exit, HomeBlock.Speed), hidden = setOf(HomeBlock.Speed),
             dockGlass = false, dockBlur = 80, rowFlag = false, rowSignal = false, rowPing = false, rowProtocol = false,
             density = RowDensity.Compact, font = NoirFont.Wide, digits = Digits.Proportional,
@@ -83,6 +83,18 @@ class AppearanceTest {
         assertEquals(listOf(HomeBlock.Plan, HomeBlock.Exit, HomeBlock.Speed, HomeBlock.Quick), a.noir.blocks)
         assertEquals(false, a.noir.stars)
         assertEquals(Design.Noir, a.design)
+    }
+
+    @Test fun flagColourTable() {
+        listOf("DE", "NL", "US", "GB", "FR", "TR", "FI", "JP", "SE", "CH", "LT", "SG", "CA", "IT", "AL", "AT", "PL", "ES").forEach {
+            assertTrue("missing $it", (app.boltx.data.FlagColors.of(it)?.size ?: 0) >= 2)
+        }
+        assertEquals(listOf(0xFF000000, 0xFFDD0000, 0xFFFFCE00), app.boltx.data.FlagColors.of("de"))
+        assertEquals(app.boltx.data.FlagColors.of("GB"), app.boltx.data.FlagColors.of("uk"))
+        assertNull(app.boltx.data.FlagColors.of("zz"))
+        assertNull(app.boltx.data.FlagColors.of(null))
+        assertEquals(true, NoirPrefs().flagColors)
+        assertEquals(true, custom.resetNoir().noir.flagColors)
     }
 
     @Test fun resetNoirKeepsGlobalSettings() {

@@ -89,6 +89,8 @@ import app.boltx.ui.components.SignalBars
 import app.boltx.ui.components.pressable
 import app.boltx.ui.noir.FlipBoard
 import app.boltx.ui.noir.Hero
+import app.boltx.ui.noir.HeroTint
+import app.boltx.ui.noir.flagPalette
 import app.boltx.ui.noir.RollingText
 import app.boltx.ui.theme.Archivo
 import app.boltx.ui.theme.ArchivoWide
@@ -450,11 +452,16 @@ private fun NoirSettings() {
     Card {
         Title(tr("نمای بالا", "Top view"))
         Tiles(listOf(tr("ساده", "Simple") to NoirHero.Simple, tr("درخشش", "Glow") to NoirHero.Glow, tr("تونل", "Tunnel") to NoirHero.Tunnel), n.hero,
-            { v -> Look.noir { it.copy(hero = v) } }) { v, _ -> Hero(ConnState.Connected, v, 3.2f, 0f, Modifier.fillMaxSize().padding(8.dp)) }
+            { v -> Look.noir { it.copy(hero = v) } }) { v, _ ->
+            val tint = if (n.flagColors) flagPalette("DE", BX.Text, BX.Midnight)?.let { HeroTint(it, 1f) } else null
+            Hero(ConnState.Connected, v, 3.2f, 0f, Modifier.fillMaxSize().padding(8.dp), tint)
+        }
         Divider()
         ToggleRow(tr("ستاره‌ها", "Stars"), tr("ستاره‌های متحرک پشت صفحه‌ها", "Moving stars behind the screens"), n.stars) { v -> Look.noir { it.copy(stars = v) } }
         Divider()
         ToggleRow(tr("درخشش اتصال", "Connect glow"), tr("یک درخشش کوتاه وقتی تونل وصل می‌شود", "A short glow when the tunnel connects"), n.connectGlow) { v -> Look.noir { it.copy(connectGlow = v) } }
+        Divider()
+        ToggleRow(tr("رنگ پرچم هنگام اتصال", "Flag colours when connected"), tr("نمای بالا و درخشش با رنگ‌های پرچم کشور خروجی؛ قطع که باشد سیاه‌وسفید", "Top view and glow take the exit country's flag colours; monochrome while disconnected"), n.flagColors) { v -> Look.noir { it.copy(flagColors = v) } }
     }
     Card {
         Title(tr("تابلوی خروج", "Exit board"))

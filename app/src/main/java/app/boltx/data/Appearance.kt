@@ -27,6 +27,8 @@ data class NoirPrefs(
     val hero: NoirHero = NoirHero.Glow,
     val stars: Boolean = false,
     val connectGlow: Boolean = true,
+    /** «رنگ پرچم هنگام اتصال»: hero takes the exit country's flag colours while connected. */
+    val flagColors: Boolean = true,
     val exitBoard: ExitBoard = ExitBoard.Flip,
     val connect: ConnectStyle = ConnectStyle.Pill,
     val blocks: List<HomeBlock> = HomeBlock.entries,
@@ -64,7 +66,7 @@ data class Appearance(
         put("pageAnim", pageAnim.name); put("animSpeed", animSpeed.toString()); put("design", design.name)
         val n = noir
         put("noir.radius", n.radius.toString()); put("noir.hero", n.hero.name); put("noir.stars", n.stars.toString())
-        put("noir.connectGlow", n.connectGlow.toString()); put("noir.exitBoard", n.exitBoard.name); put("noir.connect", n.connect.name)
+        put("noir.connectGlow", n.connectGlow.toString()); put("noir.flagColors", n.flagColors.toString()); put("noir.exitBoard", n.exitBoard.name); put("noir.connect", n.connect.name)
         put("noir.blocks", n.blocks.joinToString(",") { it.name }); put("noir.hidden", n.hidden.joinToString(",") { it.name })
         put("noir.dockGlass", n.dockGlass.toString()); put("noir.dockBlur", n.dockBlur.toString())
         put("noir.rowFlag", n.rowFlag.toString()); put("noir.rowSignal", n.rowSignal.toString())
@@ -115,6 +117,7 @@ data class Appearance(
                     hero = e("noir.hero", NoirHero.values(), dn.hero),
                     stars = b("noir.stars", dn.stars),
                     connectGlow = b("noir.connectGlow", dn.connectGlow),
+                    flagColors = b("noir.flagColors", dn.flagColors),
                     exitBoard = e("noir.exitBoard", ExitBoard.values(), dn.exitBoard),
                     connect = e("noir.connect", ConnectStyle.values(), dn.connect),
                     blocks = m["noir.blocks"]?.let { normaliseBlocks(it.split(',')) } ?: dn.blocks,

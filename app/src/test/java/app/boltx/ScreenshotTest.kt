@@ -138,6 +138,7 @@ class ScreenshotTest {
     @Test fun appearanceNoir() = shot("appearance-noir", Tab.Settings, look = noirLight, appearance = true, check = {
         rule.onNodeWithText("بازنشانی نوآر").assertExists()
         rule.onNodeWithText("گردی گوشه‌ها").assertExists()
+        rule.onNodeWithText("رنگ پرچم هنگام اتصال").assertExists()
         assert(rule.onAllNodesWithText("پرچم پس‌زمینه").fetchSemanticsNodes().isEmpty()) { "BoltX settings must hide in Noir" }
     })
 
@@ -151,6 +152,16 @@ class ScreenshotTest {
     @Test fun noirHomeDarkRing() = shot("noir-home-dark-ring", Tab.Home,
         look = Appearance(design = Design.Noir, theme = ThemeMode.Dark, noir = NoirPrefs(connect = ConnectStyle.Ring, hero = NoirHero.Tunnel, stars = true)))
     @Test fun noirHomeSlide() = shot("noir-home-slide", Tab.Home, look = noirLight.copy(noir = NoirPrefs(connect = ConnectStyle.Slide, hero = NoirHero.Simple)))
+    /** Flag colours on connect: Germany (dark, glow) and Netherlands (light, tunnel). */
+    @Test fun noirHomeConnectedDE() = shot("noir-home-connected-de", Tab.Home, look = Appearance(design = Design.Noir, theme = ThemeMode.Dark)) {
+        conn = ConnState.Connected; livePing = 84; exitIp = "185.220.101.42"; liveCountry = "de"; liveRx = 12_800_000
+    }
+    @Test fun noirHomeConnectedNL() = shot("noir-home-connected-nl", Tab.Home, look = noirLight.copy(noir = NoirPrefs(hero = NoirHero.Tunnel))) {
+        conn = ConnState.Connected; livePing = 61; exitIp = "185.107.56.10"; liveCountry = "nl"; liveRx = 9_400_000
+    }
+    @Test fun noirHomeConnectedSimpleUS() = shot("noir-home-connected-us-simple", Tab.Home, look = noirLight.copy(noir = NoirPrefs(hero = NoirHero.Simple))) {
+        conn = ConnState.Connected; livePing = 140; exitIp = "104.28.211.7"; liveCountry = "us"
+    }
     @Test fun noirXray() = shot("noir-xray", Tab.Xray, look = noirLight)
     @Test fun boltxLightHome() = shot("boltx-light-home", Tab.Home, look = Appearance(theme = ThemeMode.Light))
     @Test fun scaled130() = shot("scale-130", Tab.Settings, look = Appearance(scale = 130))

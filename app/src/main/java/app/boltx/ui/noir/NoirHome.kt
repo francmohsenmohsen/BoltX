@@ -124,7 +124,8 @@ fun NoirHomeScreen(state: AppState, time: Float, onOpenProtocols: () -> Unit, on
                 flash.snapTo(1f); flash.animateTo(0f, tween(Look.ms(1100)))
             }
         }
-        Hero(state.conn, n.hero, time, flash.value, Modifier.fillMaxWidth().height(200.dp))
+        val tint = rememberHeroTint(state.shownCountry, n.flagColors && state.conn == ConnState.Connected)
+        Hero(state.conn, n.hero, time, flash.value, Modifier.fillMaxWidth().height(200.dp), tint)
 
         val notice = state.notice
         when {
@@ -174,8 +175,9 @@ fun NoirStars(time: Float, modifier: Modifier = Modifier) {
     }
 }
 
+/** [tint]: exit-flag colours blended in while connected (null = monochrome). */
 @Composable
-fun Hero(conn: ConnState, style: NoirHero, time: Float, flash: Float, modifier: Modifier = Modifier) {
+fun Hero(conn: ConnState, style: NoirHero, time: Float, flash: Float, modifier: Modifier = Modifier, tint: HeroTint? = null) {
     val energy by animateFloatAsState(
         when (conn) { ConnState.Idle -> 0f; ConnState.Connecting -> 0.5f; ConnState.Connected -> 1f }, tween(Look.ms(500)), label = "energy",
     )
@@ -183,34 +185,48 @@ fun Hero(conn: ConnState, style: NoirHero, time: Float, flash: Float, modifier: 
         val ink = BX.Text
         val c = center
         val r = size.minDimension / 2f
+        val t = tint?.amount ?: 0f
+        val cs = tint?.colors?.map { tint.mix(ink, it) }
+        val accent = tint?.let { it.mix(ink, it.accent) } ?: ink
+        val vivid = tint?.byVividness?.map { tint.mix(ink, it) }
+        fun ring(radius: Float, alpha: Float, width: Float) {
+            if (cs == null) drawCircle(ink.copy(alpha = alpha), radius, c, style = Stroke(width))
+            else drawCircle(Brush.sweepGradient(cs + cs.first(), c), radius, c, alpha = alpha.coerceIn(0f, 1f), style = Stroke(width))
+        }
         when (style) {
             NoirHero.Simple -> {
-                drawCircle(ink.copy(alpha = 0.06f), r * 0.92f, c)
-                drawCircle(ink.copy(alpha = 0.18f + 0.5f * energy), r * 0.92f, c, style = Stroke(1.2.dp.toPx()))
-                drawCircle(ink, r * (0.08f + 0.06f * energy), c)
+                drawCircle((vivid?.first() ?: ink).copy(alpha = 0.06f + 0.04f * t), r * 0.92f, c)
+                ring(r * 0.92f, 0.18f + 0.5f * energy + 0.3f * t, (1.2f + 2.4f * t).dp.toPx())
+                drawCircle(accent, r * (0.08f + 0.06f * energy), c)
             }
             NoirHero.Glow -> {
                 val pulse = 0.5f + 0.5f * sin(time * (1.1f + 2.2f * energy))
                 val rr = r * (0.62f + 0.28f * energy + 0.05f * pulse)
-                drawCircle(Brush.radialGradient(listOf(ink.copy(alpha = 0.32f + 0.4f * energy), Color.Transparent), c, rr), rr, c)
-                drawCircle(ink, r * 0.075f, c)
+                val a = 0.32f + 0.4f * energy
+                val stops = vivid?.mapIndexed { i, col -> col.copy(alpha = a * (1f - i * 0.25f)) } ?: listOf(ink.copy(alpha = a))
+                drawCircle(Brush.radialGradient(stops + Color.Transparent, c, rr), rr, c)
+                if (cs != null) ring(rr * 0.86f, 0.55f * t, 2.dp.toPx())
+                drawCircle(accent, r * 0.075f, c)
             }
             NoirHero.Tunnel -> {
                 val speed = 0.06f + 0.3f * energy
                 for (k in 0 until 7) {
                     val ph = ((k / 7f) + time * speed) % 1f
-                    drawCircle(ink.copy(alpha = (1f - ph) * (0.25f + 0.45f * energy)), r * (0.1f + 0.85f * ph), c, style = Stroke(1.dp.toPx()))
+                    val col = cs?.get(k % cs.size) ?: ink
+                    drawCircle(col.copy(alpha = (1f - ph) * (0.25f + 0.45f * energy + 0.2f * t)), r * (0.1f + 0.85f * ph), c, style = Stroke((1f + 0.8f * t).dp.toPx()))
                 }
-                drawCircle(ink, r * 0.07f, c)
+                drawCircle(accent, r * 0.07f, c)
                 for (k in 0 until 3) {
                     val ang = time * (0.4f + 0.3f * k) + k * 2.1f
-                    drawCircle(ink.copy(alpha = 0.6f), 2.dp.toPx(), Offset(c.x + r * 0.8f * kotlin.math.cos(ang), c.y + r * 0.8f * sin(ang)))
+                    val col = cs?.get(k % cs.size) ?: ink
+                    drawCircle(col.copy(alpha = 0.6f + 0.3f * t), (2f + t).dp.toPx(), Offset(c.x + r * 0.8f * kotlin.math.cos(ang), c.y + r * 0.8f * sin(ang)))
                 }
             }
         }
         if (flash > 0f) {
             val fr = r * (1f + 0.6f * (1f - flash))
-            drawCircle(Brush.radialGradient(listOf(ink.copy(alpha = 0.45f * flash), Color.Transparent), c, fr), fr, c)
+            val stops = vivid?.mapIndexed { i, col -> col.copy(alpha = 0.45f * flash * (1f - i * 0.25f)) } ?: listOf(ink.copy(alpha = 0.45f * flash))
+            drawCircle(Brush.radialGradient(stops + Color.Transparent, c, fr), fr, c)
         }
     }
 }
