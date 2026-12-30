@@ -18,8 +18,8 @@ data class L(val fa: String, val en: String) {
 
 data class Opt(val value: String, val label: L)
 
-/** Action = a button row (e.g. «forget learned routes»); its handler lives in MainActivity. */
-enum class FieldKind { Toggle, Choice, Text, Number, List, Order, Action }
+/** Action = a button row (e.g. «forget learned routes»); its handler lives in MainActivity. Info = a read-only status row. */
+enum class FieldKind { Toggle, Choice, Text, Number, List, Order, Action, Info }
 
 /**
  * One editable setting of a core. Values are stored as strings: "true"/"false" for toggles,
@@ -40,6 +40,8 @@ data class Field(
     val unit: String? = null,
     /** Visible only when every listed field has one of the given values. */
     val showIf: List<Pair<String, Set<String>>> = emptyList(),
+    /** Choice shown as a vertical list with a check on the selected row (long lists, e.g. exit countries). */
+    val vertical: Boolean = false,
 )
 
 data class Section(val key: String, val label: L, val hint: L? = null)
@@ -127,8 +129,10 @@ object CoreSettingsSchema {
         Field("endpointMode", FieldKind.Choice, L("اندپوینت", "Endpoint"),
             L("خودکار: IPهای سالم کلادفلر اسکن می‌شوند", "Auto scans Cloudflare for a clean IP"), "auto",
             listOf(o("auto", "اسکن خودکار", "Auto scan"), o("manual", "دستی", "Manual"))),
-        Field("scan", FieldKind.Choice, L("شدت اسکن", "Scan intensity"), L("عمیق‌تر = کندتر ولی شانس بیشتر", "Deeper = slower but more likely to find one"), "balanced",
-            listOf(o("fast", "سریع", "Fast"), o("balanced", "متعادل", "Balanced"), o("deep", "عمیق", "Deep")), showIf = listOf(on("endpointMode", "auto"))),
+        Field("scan", FieldKind.Choice, L("پیدا کردن نقطه اتصال", "Finding an endpoint"),
+            L("فقط در رنج‌های رسمی WARP کلادفلر؛ هر نقطه با عبور واقعی داده آزموده می‌شود", "Only Cloudflare's published WARP ranges; every endpoint is tested with real data"), "turbo",
+            listOf(o("turbo", "توربو", "Turbo"), o("balanced", "متعادل", "Balanced"), o("full", "کامل", "Full"), o("stealth", "مخفی", "Stealth"), o("guaranteed", "تضمینی", "Guaranteed")),
+            showIf = listOf(on("endpointMode", "auto"))),
         Field("endpoint", FieldKind.Text, L("IP:پورت", "IP:port"), L("مثلاً 162.159.199.2:443", "e.g. 162.159.199.2:443"), "",
             placeholder = "162.159.199.2:443", showIf = listOf(on("endpointMode", "manual"))),
         Field("sni", FieldKind.List, L("SNI", "SNI"), L("به ترتیب امتحان می‌شوند تا یکی جواب دهد", "Tried in order until one answers"),
@@ -141,10 +145,14 @@ object CoreSettingsSchema {
         Field("resetAccount", FieldKind.Action, L("ساخت دوباره حساب وارپ", "Create a new WARP account"),
             L("اگر حساب فعلی کار نکرد؛ اتصال بعدی حساب تازه می‌سازد", "If the current account misbehaves; the next connect registers a new one"), section = "conn"),
         // Connection
-        Field("ipVersion", FieldKind.Choice, L("نسخه IP اندپوینت", "Endpoint IP version"), null, "v4",
+        Field("ipVersion", FieldKind.Choice, L("نوع آدرس نقطه اتصال", "Endpoint address type"),
+            L("اگر IPv6 جواب ندهد، خودکار با IPv4 ادامه می‌دهد", "If IPv6 does not answer, it continues on IPv4 automatically"), "v4",
             listOf(o("v4", "IPv4"), o("v6", "IPv6"), o("both", "هر دو", "Both")), section = "conn"),
         Field("tunnelV6", FieldKind.Toggle, L("IPv6 داخل تونل", "IPv6 inside the tunnel"), null, "false", section = "conn"),
-        Field("mtu", FieldKind.Number, L("MTU", "MTU"), L("اگر سایت‌ها نیمه باز شدند کمترش کنید", "Lower it if pages half-load"), "1280", section = "conn", placeholder = "1280"),
+        Field("mtu", FieldKind.Number, L("MTU", "MTU"), L("اگر سایت‌ها نیمه باز شدند کمترش کنید", "Lower it if pages half-load"), "1420", section = "conn", placeholder = "1420",
+            showIf = listOf(on("method", "wireguard"))),
+        Field("mtuMasque", FieldKind.Number, L("MTU", "MTU"), L("اگر سایت‌ها نیمه باز شدند کمترش کنید", "Lower it if pages half-load"), "1280", section = "conn", placeholder = "1280",
+            showIf = listOf(on("method", *MASQUE))),
         Field("keepalive", FieldKind.Number, L("Keepalive", "Keepalive"), null, "25", section = "conn", placeholder = "25", unit = "s"),
         Field("dns", FieldKind.Text, L("DNS داخل تونل", "DNS inside the tunnel"), L("با کاما جدا کنید", "Comma separated"), "1.1.1.1,1.0.0.1",
             section = "conn", placeholder = "1.1.1.1", showIf = listOf(on("method", *MASQUE))),
@@ -160,8 +168,11 @@ object CoreSettingsSchema {
         Field("quicNoise", FieldKind.Number, L("بسته‌های STUN قبل از QUIC", "STUN packets before QUIC"),
             L("جریان مثل تماس WebRTC شروع می‌شود؛ ۰ = خاموش", "The flow starts like a WebRTC call; 0 = off"), "2", section = "obfs", placeholder = "2",
             showIf = listOf(on("method", "masque_h3"))),
-        Field("noise", FieldKind.Toggle, L("نویز", "Noise"), L("بسته‌های بی‌معنی قبل از دست‌دادن", "Junk packets before the handshake"), "true",
-            section = "obfs", showIf = listOf(on("method", "wireguard"))),
+        Field("obfs", FieldKind.Choice, L("مبهم‌سازی", "Obfuscation"),
+            L("بسته‌های بی‌معنی قبل از دست‌دادن WireGuard؛ وایرگارد ساده در ایران معمولاً داده رد نمی‌کند", "Junk packets before the WireGuard handshake; plain WireGuard usually passes no data in Iran"), "engine",
+            listOf(o("engine", "پیش‌فرض موتور (پیشنهادی)", "Engine default (recommended)"), o("light", "سبک", "Light"), o("balanced", "متعادل", "Balanced"),
+                o("heavy", "شدید", "Heavy"), o("off", "خاموش — وایرگارد ساده", "Off — plain WireGuard")),
+            showIf = listOf(on("method", "wireguard"))),
     )
 
     // ------------------------------------------------------------------ Lantern
@@ -180,11 +191,24 @@ object CoreSettingsSchema {
     // ------------------------------------------------------------------ Geph
 
     private val geph = listOf(
-        Field("exit", FieldKind.Choice, L("سرور خروجی رایگان", "Free exit server"),
-            L("خودکار = جف بهترین سرور رایگان را انتخاب می‌کند؛ عدد پینگ مستقیم تا هر سرور است", "Auto = Geph picks the best free server; the number is the direct ping to each server"), "",
-            listOf(o("", "خودکار", "Auto"))),
-        Field("refreshServers", FieldKind.Action, L("به‌روزرسانی فهرست سرورها و پینگ", "Refresh server list and ping")),
-        Field("resetGeph", FieldKind.Action, L("ساخت دوباره حساب رایگان", "Create a new free account")),
+        Field("account", FieldKind.Info, L("حساب گپ", "Geph account")),
+        Field("guestLogin", FieldKind.Action, L("ورود مهمان گپ", "Geph guest sign-in"),
+            L("حساب رایگان با ثبت‌نام خود گپ (حل معمای کاری، بدون ایمیل)", "Free account with Geph's own sign-up (proof-of-work, no email)")),
+        Field("logout", FieldKind.Action, L("خروج / تعویض حساب گپ", "Sign out / switch Geph account"),
+            L("حساب ذخیره‌شده پاک می‌شود؛ ورود مهمان بعدی حساب تازه می‌سازد", "Clears the saved account; the next guest sign-in creates a new one")),
+        Field("exit", FieldKind.Choice, L("لوکیشن خروجی", "Exit location"),
+            L("کشورهای خروجی رایگان گپ؛ عدد پینگ مستقیم تا بهترین سرور آن کشور است", "Geph's free exit countries; the number is the direct ping to that country's best server"), "",
+            listOf(o("", "خودکار (بهترین خروجی)", "Auto (best exit)")), vertical = true),
+        Field("refreshServers", FieldKind.Action, L("به‌روزرسانی فهرست کشورها و پینگ", "Refresh countries and ping")),
+    )
+
+    // ------------------------------------------------------------------ Foxx (Arman VPN core: Mozilla's VPN network)
+
+    private val foxx = listOf(
+        Field("panel", FieldKind.Action, L("حساب‌ها، ورود، سرورها و تنظیمات", "Accounts, sign-in, servers and settings"),
+            L("ورود با حساب فایرفاکس خودتان؛ حساب‌ها و سهمیه، سرورها با پینگ، انتقال، فرگمنت، رله، DNS و MTU", "Sign in with your own Firefox account; accounts and quota, servers with ping, transport, fragment, relay, DNS, MTU")),
+        Field("warpMode", FieldKind.Toggle, L("حالت وارپ", "WARP mode"),
+            L("اتصال به سرورهای موزیلا از داخل وارپ (با تنظیمات هسته وارپ: SNI، اندپوینت، HTTP/2 یا 3، فرگمنت، نسخه IP، MTU)", "Reach Mozilla's servers through WARP (with the WARP core's settings: SNI, endpoint, HTTP/2 or 3, fragment, IP version, MTU)"), "false"),
     )
 
     // ------------------------------------------------------------------ Auto
@@ -209,6 +233,7 @@ object CoreSettingsSchema {
         "warp" -> warp
         "lantern" -> lantern
         "geph" -> geph
+        "mozilla" -> foxx
         else -> emptyList()
     }
 
@@ -227,7 +252,7 @@ object CoreSettingsSchema {
 
     /** All values of a core with defaults filled in. */
     fun values(coreId: String, saved: Map<String, String>?): Map<String, String> =
-        fields(coreId).filter { it.kind != FieldKind.Action }.associate { it.key to (saved?.get(it.key) ?: it.default) }
+        fields(coreId).filter { it.kind != FieldKind.Action && it.kind != FieldKind.Info }.associate { it.key to (saved?.get(it.key) ?: it.default) }
 
     /**
      * build.8 saved every default along with any edit of a sheet. Two of those defaults were proven not to work
@@ -240,6 +265,19 @@ object CoreSettingsSchema {
             else -> m
         }
     }
+}
+
+/**
+ * build.12: WARP scan modes renamed (fast → turbo, deep → full), the old noise toggle became «مبهم‌سازی»
+ * (off stays off), and the WireGuard MTU default moved to 1420 (a saved 1280 was the old default).
+ */
+fun CoreSettingsSchema.migrateBuild12(all: Map<String, Map<String, String>>): Map<String, Map<String, String>> = all.mapValues { (id, m) ->
+    if (id != "warp") return@mapValues m
+    val out = m.toMutableMap()
+    when (out["scan"]) { "fast" -> out["scan"] = "turbo"; "deep" -> out["scan"] = "full" }
+    if (out.remove("noise") == "false") out["obfs"] = "off"
+    if (out["mtu"] == "1280") out.remove("mtu")
+    out
 }
 
 val Context.coreSettingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "core_settings")
@@ -266,6 +304,17 @@ class CoreSettingsStore(private val ds: DataStore<Preferences>, private val scop
                 ds.edit { p ->
                     for ((id, m) in migrated) if (m != out[id]) p[keyOf(id)] = JSONObject(m as Map<*, *>).toString()
                     p[migKey] = "1"
+                }
+                out.putAll(migrated)
+            }
+            val mig12 = stringPreferencesKey("migrated_build12")
+            if (prefs[mig12] == null) {
+                val migrated = CoreSettingsSchema.migrateBuild12(out)
+                ds.edit { p ->
+                    for ((id, m) in migrated) if (m != out[id]) {
+                        if (m.isEmpty()) p.remove(keyOf(id)) else p[keyOf(id)] = JSONObject(m as Map<*, *>).toString()
+                    }
+                    p[mig12] = "1"
                 }
                 out.putAll(migrated)
             }

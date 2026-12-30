@@ -68,6 +68,23 @@ class ScreenshotTest {
         conn = ConnState.Connected; livePing = 96; exitIp = "185.220.101.42"; liveCountry = "de"; connectedRoute = "MASQUE · HTTP/2 · 162.159.199.2:443 · chatgpt.com"
         speedHistory.addAll(List(32) { i -> 0.4f + 0.3f * kotlin.math.sin(i * 0.6f) + if (i > 22) 0.2f else 0f })
     }
+    @Test fun homeConnectedSmart() = shot("home-connected-smart", Tab.Home) {
+        selectCore("auto"); launchedCore = "auto"; connectedCore = "warp"
+        conn = ConnState.Connected; livePing = 182; exitIp = "104.28.211.7"; liveCountry = "de"; connectedRoute = "WireGuard · 162.159.192.7:2408"
+        connectedAt = 1_000_000L; rxTotal = 48_500_000L; txTotal = 3_200_000L
+        speedHistory.addAll(List(32) { i -> 0.4f + 0.3f * kotlin.math.sin(i * 0.6f) })
+    }
+    @Test fun sheetGeph() = shot("sheet-geph", Tab.Protocols) {
+        selectCore("geph"); settingsCoreId = "geph"
+        coreInfo["geph/account"] = "حساب گپ ذخیره شده ✅"; coreInfo["geph/refreshServers"] = "6"
+        dynamicOptions["geph/exit"] = listOf(app.boltx.data.Opt("", app.boltx.data.L("خودکار (بهترین خروجی)", "Auto (best exit)"))) +
+            listOf("LT" to "لیتوانی", "DE" to "آلمان", "NL" to "هلند", "CH" to "سوئیس", "JP" to "ژاپن", "US" to "آمریکا").mapIndexed { i, (cc, n) ->
+                val l = "${app.boltx.vpn.GephConfig.flag(cc)} $n ($cc) · ${60 + i * 40} ms"
+                app.boltx.data.Opt(cc, app.boltx.data.L(l, l))
+            }
+        setCoreValue("geph", app.boltx.data.CoreSettingsSchema.fields("geph").first { it.key == "exit" }, "DE")
+    }
+    @Test fun sheetWarpWg() = shot("sheet-warp-wg", Tab.Protocols, sheetMore = true) { selectCore("warp"); settingsCoreId = "warp" }
     @Test fun protocols() = shot("protocols", Tab.Protocols)
     @Test fun sheetXray() = shot("sheet-xray", Tab.Protocols) { selectCore("xray"); settingsCoreId = "xray" }
     @Test fun sheetXrayOpen() = shot("sheet-xray-open", Tab.Protocols, sheetMore = true) { selectCore("xray"); settingsCoreId = "xray" }

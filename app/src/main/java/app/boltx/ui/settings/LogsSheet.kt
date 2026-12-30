@@ -44,6 +44,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.boltx.ui.Lang
+import app.boltx.ui.LocalLang
 import app.boltx.ui.Platform
 import app.boltx.ui.components.Glass
 import app.boltx.ui.components.pressable
@@ -117,7 +119,8 @@ private fun channelName(ch: VpnBus.Channel) = when (ch) {
     VpnBus.Channel.XRAY -> "Xray"
     VpnBus.Channel.WARP -> "WARP"
     VpnBus.Channel.LANTERN -> "Lantern"
-    VpnBus.Channel.GEPH -> "Geph"
+    VpnBus.Channel.GEPH -> if (LocalLang.current == Lang.FA) "گپ" else "Geph"
+    VpnBus.Channel.FOXX -> "Foxx"
     VpnBus.Channel.APP -> s("log_app")
 }
 

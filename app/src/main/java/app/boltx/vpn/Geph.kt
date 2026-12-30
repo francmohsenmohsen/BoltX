@@ -111,16 +111,13 @@ class Geph(private val ctx: Context) {
         ((System.nanoTime() - t0) / 1_000_000).toInt().coerceAtLeast(1)
     }.getOrDefault(-1)
 
-    /** (host, label) for the exit picker from the last saved list; label = country · city · ping. */
-    fun exits(fa: Boolean): List<Pair<String, String>> = runCatching {
+    /** Exit picker rows from the last saved list: (country code, "🇩🇪 آلمان (DE) · 85 ms"), grouped by country. */
+    fun exitCountries(fa: Boolean): List<Pair<String, String>> = runCatching {
         val a = JSONArray(prefs.getString("exits", "[]"))
-        List(a.length()) { i ->
-            val o = a.getJSONObject(i)
-            val cc = alpha2(o.optString("country"))
-            val ms = o.optInt("ping", -1)
-            val label = listOf(app.boltx.data.Countries.name(cc, fa).ifBlank { cc }, o.optString("city"),
-                if (ms > 0) "$ms ms" else "—").filter { it.isNotBlank() }.joinToString(" · ")
-            o.getString("host") to label
+        val rows = List(a.length()) { i -> a.getJSONObject(i).let { alpha2(it.optString("country")) to it.optInt("ping", -1) } }
+        GephConfig.byCountry(rows).map { c ->
+            val name = app.boltx.data.Countries.name(c.code.lowercase(), fa).ifBlank { c.code }
+            c.code to listOf("${GephConfig.flag(c.code)} $name (${c.code})", if (c.bestPing > 0) "${c.bestPing} ms" else "—").joinToString(" · ")
         }
     }.getOrDefault(emptyList())
 
@@ -130,7 +127,10 @@ class Geph(private val ctx: Context) {
     fun start(socksPort: Int, controlPort: Int, exitHost: String, onLine: (String) -> Unit): NativeProc =
         launch(GephConfig.build(secret, socksPort, controlPort, exitHost, cache = File(dir, "cache.db").absolutePath), "client.yaml", onLine)
 
-    fun resetAccount() { prefs.edit().clear().apply(); File(dir, "cache.db").delete() }
+    /** Sign out: the saved account goes (the exit list stays); the next guest sign-in creates a new account. */
+    fun signOut() { prefs.edit().remove("secret").apply(); File(dir, "cache.db").delete(); File(dir, "control.db").delete() }
+
+    val hasAccount: Boolean get() = secret.isNotBlank()
 
     private fun writeCaBundle(target: File) {
         val sb = StringBuilder()
