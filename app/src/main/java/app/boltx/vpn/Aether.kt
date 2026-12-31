@@ -99,7 +99,7 @@ data class AetherOptions(
                 "h3" to h3(next()),
                 "h3-de" to h3(next()).copy(handshakeVia = "DE"),
                 "h2" to base.copy(protocol = "masque", transport = "h2", peer = "", sni = next(), fragment = true, handshakeVia = "", nat64 = ""),
-                "gool" to base.copy(protocol = "gool", transport = "h3", peer = "", sni = "", fragment = false, handshakeVia = "", nat64 = "auto"),
+                "gool" to base.copy(protocol = "gool", transport = "h3", peer = "", sni = "", fragment = false, handshakeVia = "", nat64 = base.nat64.ifBlank { "auto" }),
             )
             winner?.let { w -> list.indexOfFirst { it.first == w }.takeIf { it > 0 }?.let { list.add(0, list.removeAt(it)) } }
             return list
