@@ -131,8 +131,15 @@ class Build14ScreenshotTest {
 
     @Test fun aetherHome() = shot("aether-home-connected", Tab.Home, Appearance(), check = { has("اتر"); has("132 ms") }) { aetherNl() }
     @Config(sdk = [34], qualifiers = "w411dp-h1600dp-xxhdpi")
-    @Test fun aetherSheet() = shot("sheet-aether", Tab.Protocols, Appearance(), check = { has("پروتکل"); has("اسکن گیت‌وی"); has("مبهم‌سازی") }) {
+    @Test fun aetherSheet() = shot("sheet-aether", Tab.Protocols, Appearance(), check = { has("حالت"); has("فهرست SNI"); has("چرخش SNI") }) {
         selectCore("aether"); settingsCoreId = "aether"
+    }
+
+    // build.15: «اتر» › MASQUE with its own settings and the Handshake Helper
+    @Config(sdk = [34], qualifiers = "w411dp-h2300dp-xxhdpi")
+    @Test fun aetherMasqueSheet() = shot("sheet-aether-masque", Tab.Protocols, Appearance(), check = { has("Handshake Helper"); has("اسکن گیت‌وی"); has("بازکننده HTTP/3") }) {
+        selectCore("aether"); settingsCoreId = "aether"
+        app.boltx.data.CoreSettingsSchema.fields("aether").first { it.key == "protocol" }.let { setCoreValue("aether", it, "masque") }
     }
 
     // ---- fix 6: Foxx's non-web ports setting
