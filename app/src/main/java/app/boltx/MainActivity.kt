@@ -273,6 +273,12 @@ class MainActivity : ComponentActivity() {
             "aether/resetAether" -> if (VpnBus.status.value.coreId == "aether" && VpnBus.status.value.state != app.boltx.data.ConnState.Idle) {
                 vm.state.notice = if (vm.state.lang == Lang.FA) "اول قطع کنید" else "Disconnect first"
             } else { app.boltx.vpn.Aether(this).reset(); VpnBus.log("aether", "identity cleared; a new one is registered on the next connect") }
+            "aether/resetSni" -> {
+                val fs = app.boltx.data.CoreSettingsSchema.fields("aether")
+                for (k in listOf("sni", "sniList")) fs.firstOrNull { it.key == k }?.let { vm.state.setCoreValue("aether", it, it.default) }
+                getSharedPreferences("aether", MODE_PRIVATE).edit().remove("winner").apply()
+                VpnBus.log("aether", "SNI list reset to the defaults; saved winner cleared")
+            }
             "geph/_open" -> if (Plan.gephShipped && Geph(this).hasAccount && !Geph(this).hasExits) gephRefresh()
             "geph/refreshServers" -> gephRefresh()
             "geph/guestLogin" -> gephRefresh(signUpOnly = true)

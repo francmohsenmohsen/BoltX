@@ -644,25 +644,46 @@ class BoltVpnService : VpnService() {
         val aether = Aether(this)
         if (!aether.available) throw IllegalStateException("Aether engine missing from this build")
         val aj = c.plan.optJSONObject("aether") ?: JSONObject()
-        val o = AetherOptions.from { aj.optString(it) }
-        val port = Ports.pickLogged("aether", Ports.AETHER, c.avoid)
-        detail("Aether · ${o.protocol}")
-        VpnBus.log("aether", "protocol ${o.protocol}, transport ${o.transport}, scan ${o.scan}, IP ${o.ip}${if (o.noize.isNotBlank()) ", obfuscation ${o.noize}" else ""}" +
-            "${if (o.peer.isNotBlank()) ", gateway ${o.peer}" else ""}${if (o.sni.isNotBlank()) ", SNI ${o.sni}" else ""}${if (o.fragment) ", fragment" else ""}; SOCKS 127.0.0.1:$port")
-        if (!live(c)) return null
-        var exit: String? = null
-        val proc = aether.start(port, o) { line ->
-            AetherArgs.exitOf(line)?.let { exit = it; detail("Aether · $it") }
-            if (AetherArgs.isListening(line)) detail("Aether · " + (exit ?: "tunnel up"))
+        val base = AetherOptions.from { aj.optString(it) }
+        val snis = AetherOptions.sniList(aj.optString("sniList")).let { l ->
+            val pick = base.sni
+            if (pick.isBlank() || pick == "auto") listOf(pick.ifBlank { "auto" }) else (listOf(pick) + l.filter { it != pick })
         }
-        synchronized(lock) { procs += proc }
-        val ok = runCatching { waitSocks(c, port, maxOf(c.timeoutMs, 90000), "aether", proc) }
-            .getOrElse { throw IllegalStateException("Aether: ${it.message} (${proc.lastLine})") }
-        if (!ok) return null
-        detail("Xray → Aether")
-        val route = listOf("Aether", o.protocol.uppercase(), if (o.protocol != "wg") (if (o.transport == "h3") "HTTP/3" else "HTTP/2") else null, exit)
-            .filterNotNull().joinToString(" · ")
-        return if (tryXray(XrayConfig.forSocksUpstream(port, c.tuning), c.timeoutMs, c, proc)) Win("aether", route = route) else null
+        val rotate = aj.optString("sniRotate") != "false"
+        val prefs = getSharedPreferences("aether", MODE_PRIVATE)
+        val auto = aj.optString("protocol", "auto").ifBlank { "auto" } == "auto"
+        val attempts = if (auto) AetherOptions.autoAttempts(base, snis, rotate, prefs.getString("winner", null))
+        else if (rotate && snis.size > 1 && base.protocol != "wg") snis.take(3).map { "manual" to base.copy(sni = it) }
+        else listOf("manual" to base.copy(sni = snis.first().takeIf { base.protocol != "wg" } ?: ""))
+        var lastErr: Throwable? = null
+        for ((i, at) in attempts.withIndex()) {
+            val (name, o) = at
+            if (!live(c)) return null
+            val port = Ports.pickLogged("aether", Ports.AETHER, c.avoid)
+            VpnBus.log("aether", "attempt ${i + 1}/${attempts.size} [$name]: ${o.label()}, cap ${o.startupSecs}s; SOCKS 127.0.0.1:$port")
+            detail("Aether · ${i + 1}/${attempts.size} $name")
+            var exit: String? = null
+            val proc = aether.start(port, o) { line ->
+                AetherArgs.exitOf(line)?.let { exit = it; detail("Aether · $it") }
+                if (AetherArgs.isListening(line)) detail("Aether · " + (exit ?: "tunnel up"))
+            }
+            synchronized(lock) { procs += proc }
+            val capMs = (o.startupSecs.coerceAtLeast(5) + 15) * 1000
+            val ok = runCatching { waitSocks(c, port, if (attempts.size > 1) capMs else maxOf(c.timeoutMs, 90000), "aether", proc) }
+                .getOrElse { lastErr = it; VpnBus.log("aether", "attempt ${i + 1} [$name] failed: ${it.message} (${proc.lastLine})"); proc.stop(); false }
+            if (!ok) { proc.stop(); continue }
+            detail("Xray → Aether")
+            val route = listOf("Aether", o.protocol.uppercase(), if (o.protocol != "wg") (if (o.transport == "h3") "HTTP/3" else "HTTP/2") else null, exit)
+                .filterNotNull().joinToString(" · ")
+            if (tryXray(XrayConfig.forSocksUpstream(port, c.tuning), c.timeoutMs, c, proc)) {
+                if (auto) prefs.edit().putString("winner", name).apply()
+                VpnBus.log("aether", "attempt ${i + 1} [$name] connected${if (auto) "; saved as winner" else ""}")
+                return Win("aether", route = route)
+            }
+            proc.stop()
+        }
+        lastErr?.let { if (attempts.size == 1) throw IllegalStateException("Aether: ${it.message}") }
+        return null
     }
 
     // ---------------------------------------------------------------- engine helpers
