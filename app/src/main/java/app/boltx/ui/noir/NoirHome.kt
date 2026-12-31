@@ -144,10 +144,10 @@ fun NoirHomeScreen(state: AppState, time: Float, onOpenProtocols: () -> Unit, on
             // While connected: the core really carrying traffic (in Smart mode «هوشمند ← winner»).
             val core = Cores.byId(if (state.conn == ConnState.Connected) state.connectedCore ?: state.coreId else state.coreId)
             app.boltx.ui.home.Pill(Modifier.weight(1f), onClick = onOpenProtocols) {
-                CoreLogo(core, 26.dp)
-                Spacer(Modifier.width(8.dp))
+                CoreLogo(core, 20.dp)
+                Spacer(Modifier.width(6.dp))
                 T(if (state.conn == ConnState.Connected) app.boltx.ui.home.connectedTitle(state, fa) else if (fa) core.nameFa else core.nameEn,
-                    size = 14.sp, weight = FontWeight.Medium, maxLines = 1)
+                    size = 13.sp, weight = FontWeight.Medium, maxLines = 1)
             }
             app.boltx.ui.home.LocationPill(Modifier.weight(1f), state, fa, onOpenXray)
         }
@@ -212,11 +212,14 @@ fun Hero(conn: ConnState, style: NoirHero, time: Float, flash: Float, modifier: 
                     if (d > 0.98f) continue
                     val wave = 0.5f + 0.5f * sin(time * (0.8f + 1.6f * energy) - d * 6f + col * 0.3f)
                     val base = (0.18f + 0.55f * wave * (0.35f + 0.65f * energy)) * (1f - d * 0.45f)
-                    val col0 = if (cs != null) {
-                        val f = if (tint?.vertical == true) col / cols.toFloat() else row / cols.toFloat()
-                        cs[(f * cs.size).toInt().coerceIn(0, cs.size - 1)]
-                    } else ink
-                    drawCircle(col0.copy(alpha = (base + 0.35f * t).coerceIn(0.08f, 1f)), dot * (0.75f + 0.35f * wave), p)
+                    val raw = tint?.colors
+                    if (raw != null && t > 0f) {
+                        // The real flag: stripes in its own colours at full strength across the whole disc (no blend
+                        // with ink, no fade towards the edge); only a faint shimmer moves over it.
+                        val f = (if (tint.vertical) col else row) / cols.toFloat()
+                        val stripe = raw[(f * raw.size).toInt().coerceIn(0, raw.size - 1)]
+                        drawCircle(stripe.copy(alpha = (0.88f + 0.12f * wave) * t), dot * (0.95f + 0.1f * wave), p)
+                    } else drawCircle(ink.copy(alpha = base.coerceIn(0.08f, 1f)), dot * (0.75f + 0.35f * wave), p)
                 }
             }
             NoirHero.Globe -> {
@@ -506,14 +509,8 @@ private fun ExitBlock(state: AppState, fa: Boolean) {
     Block(tr("خروجی", "Exit")) {
         val board = cc?.let { Countries.name(it, false).uppercase() } ?: "------"
         if (Look.n.exitBoard == ExitBoard.Flip) FlipBoard(board) else T(cc?.let { Countries.name(it, fa) } ?: "—", size = 26.sp, weight = FontWeight.Bold)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (cc != null) { RoundFlag(cc, 18.dp); Spacer(Modifier.width(6.dp)) }
-            T(
-                if (cc == null) tr("وقتی وصل شوی کشور خروجی اینجا می‌آید", "Your exit country shows here once connected")
-                else "\u200E" + (state.exitIp ?: "…") + if (Look.n.exitBoard == ExitBoard.Flip) " · " + Countries.name(cc, fa) else "",
-                color = BX.Muted, size = 12.sp,
-            )
-        }
+        // Country and exit IP are already in the session card above while connected: the board says it once.
+        if (cc == null) T(tr("وقتی وصل شوی کشور خروجی اینجا می‌آید", "Your exit country shows here once connected"), color = BX.Muted, size = 12.sp)
     }
 }
 
