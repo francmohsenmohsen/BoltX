@@ -189,8 +189,8 @@ internal fun LocationPill(modifier: Modifier, state: AppState, fa: Boolean, onOp
 
 @Composable
 internal fun Pill(modifier: Modifier, onClick: () -> Unit, content: @Composable () -> Unit) {
-    Glass(modifier.height(52.dp).pressable(onClick), CircleShape) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) { content() }
+    Glass(modifier.height(42.dp).pressable(onClick), CircleShape) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) { content() }
     }
 }
 

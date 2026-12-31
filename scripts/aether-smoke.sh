@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Smoke test of the «اتر» core: the exact command lines BoltX builds (AetherTest.smokeDump) run on the Linux
-# build of the same Aether release the APK ships (arman-org/Aether arman-v2.4.0-1). Each must start and keep
+# build of the same Aether release the APK ships (arman-org/Aether arman-v2.5.0-1). Each must start and keep
 # running without a usage error or a crash and ask nothing; reaching Cloudflare from CI is reported, not required.
 set -uo pipefail
 cd "$(dirname "$0")/.."
